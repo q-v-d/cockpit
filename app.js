@@ -41,6 +41,7 @@
   /* ---------- opslag ---------- */
   var dirty = {}, busy = {};
   function persist(col, id) {
+    if (mode === 'vault') { vdirty[col + '/' + id] = 1; vaultSoon(); return; }
     if (mode === 'db') {
       var p = col + '/' + id;
       dirty[p] = 1;
@@ -121,8 +122,10 @@
     else if (r.v === 'beheer') { title = 'Beheer'; html = vBeheer(); }
     else if (r.v === 'domein') { title = (S.areas[r.id] || {}).name || 'Domein'; html = vArea(r.id); }
     else { title = 'Gegevens'; html = vData(); }
+    if (mode === 'lock' || mode === 'setup') { title = 'Cockpit'; html = mode === 'lock' ? vLock() : vSetup(); }
     document.getElementById('pagetitle').textContent = title;
-    document.getElementById('eyebrow').textContent = 'Cockpit · ' + longDate(today());
+    document.body.classList.toggle('locked', mode === 'lock' || mode === 'setup');
+    document.getElementById('eyebrow').textContent = 'Cockpit · ' + longDate(today()) + (mode === 'vault' && vstatus ? ' · ' + vstatus : '');
     Array.prototype.forEach.call(document.querySelectorAll('.app-nav a'), function (a) { if (a.dataset.tab === r.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     var note = loadNote ? '<div class="bd-callout">' + esc(loadNote) + '</div>' : '';
     var any = COLS.some(function (c) { return Object.keys(S[c]).length; });
@@ -478,8 +481,8 @@
   /* ---- gegevens ---- */
   function vData() {
     var n = function (c) { return Object.keys(S[c]).length; };
-    var where = mode === 'db' ? 'In Claude, bij dit artifact. Alleen jij als eigenaar kan de gegevens lezen en wijzigen, ook als je de pagina deelt.' : 'In deze browser (localStorage). Wis je je browsergegevens, dan zijn ze weg: maak geregeld een kopie.';
-    return '<section class="block"><h2>Waar staan je gegevens?</h2><p>' + where + '</p><p class="muted">' + n('clients') + ' klanten, ' + n('people') + ' teamleden, ' + n('deals') + ' salestrajecten, ' + n('areas') + ' beheerdomeinen, ' + n('todos') + ' to do\'s, ' + n('days') + ' agendadagen.</p></section>' +
+    var where = mode === 'vault' ? 'Versleuteld in je GitHub-repo. Zonder je wachtwoord zijn ze niet te lezen, ook niet door wie het bestand downloadt. Elke wijziging wordt na een paar seconden bewaard en is daarna op al je toestellen zichtbaar.' : mode === 'db' ? 'In Claude, bij dit artifact. Alleen jij als eigenaar kan de gegevens lezen en wijzigen, ook als je de pagina deelt.' : 'In deze browser (localStorage). Wis je je browsergegevens, dan zijn ze weg: maak geregeld een kopie.';
+    return (mode === 'vault' ? vaultPanel() : '') + '<section class="block"><h2>Waar staan je gegevens?</h2><p>' + where + '</p><p class="muted">' + n('clients') + ' klanten, ' + n('people') + ' teamleden, ' + n('deals') + ' salestrajecten, ' + n('areas') + ' beheerdomeinen, ' + n('todos') + ' to do\'s, ' + n('days') + ' agendadagen.</p></section>' +
       '<section class="block"><h2>Kopie maken</h2><p class="muted">Alle gegevens als tekst. Bewaar ze op een veilige plek: er staan persoonlijke notities over collega\'s in.</p><div><button class="bd-btn secondary" data-act="export">Toon en kopieer</button></div><textarea class="big" id="exp" readonly hidden aria-label="Kopie van de gegevens"></textarea></section>' +
       '<section class="block"><h2>Gegevens laden</h2><p class="muted">Plak een eerder gemaakte kopie. Bestaande fiches met dezelfde naam worden overschreven, de rest blijft staan.</p><textarea class="big" id="imp" placeholder="Plak hier de kopie" aria-label="Kopie om te laden"></textarea><div><button class="bd-btn secondary" data-act="import">Laden</button></div></section>' +
       '<section class="block"><h2>Opruimen</h2><p class="muted">Verwijdert afgewerkte to do\'s ouder dan 30 dagen.</p><div><button class="bd-btn secondary" data-act="clean">Opruimen</button></div></section>';
@@ -503,7 +506,7 @@
   });
   main.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName === 'TEXTAREA' && e.target.classList.contains('f') && !e.target.classList.contains('multi') && !/notes$/.test(e.target.dataset.bind || '')) { e.preventDefault(); e.target.blur(); } });
   main.addEventListener('submit', function (e) {
-    e.preventDefault(); var f = e.target; if (f.dataset.form !== 'todo') return;
+    e.preventDefault(); var f = e.target; if (f.dataset.form === 'unlock' || f.dataset.form === 'setup' || f.dataset.form === 'rekey') { onLockSubmit(f); return; } if (f.dataset.form !== 'todo') return;
     var el = f.elements; var title = el.title.value.trim(); if (!title) return;
     var id = uid('t'); S.todos[id] = { id: id, title: title, date: el.date.value || today(), top: !!el.top.checked, done: false, client: el.client.value || '', person: el.person.value || '', deal: el.deal ? el.deal.value : '', area: el.area ? el.area.value : '', order: Date.now() };
     persistNow('todos', id); focusAfter = 'form[data-form=todo] input[name=title]'; render();
@@ -513,6 +516,8 @@
     if (a === 'filter') { filter = t.dataset.k; render(); }
     else if (a === 'jump') { var sec = document.getElementById(t.dataset.k); if (sec) sec.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
     else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); render(); } }
+    else if (a === 'lock') { try { localStorage.removeItem(KLS); } catch (er) {} location.reload(); }
+    else if (a === 'demo') { startLocal(); }
     else if (a === 'top') { o = own('todos', t.dataset.id); if (o) { o.top = !o.top; persistNow('todos', o.id); render(); } }
     else if (a === 'deltodo') { delete S.todos[t.dataset.id]; persistNow('todos', t.dataset.id); render(); }
     else if (a === 'addrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; if (!Array.isArray(o[t.dataset.key])) o[t.dataset.key] = []; var row = {}; if (t.dataset.key === 'werven') row.kind = 'werf'; if (t.dataset.key === 'feedback') { row.date = today(); o[t.dataset.key].unshift(row); focusAfter = '[data-bind="' + t.dataset.col + '|' + t.dataset.id + '|feedback.0.t"]'; } else { o[t.dataset.key].push(row); focusAfter = '[data-bind^="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.' + (o[t.dataset.key].length - 1) + '."]'; } touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
@@ -537,13 +542,177 @@
   document.getElementById('pagetitle').addEventListener('click', function (e) { if (e.target.tagName === 'INPUT') return; var r = route(); if (r.v === 'klant') rename('clients', r.id); else if (r.v === 'persoon') rename('people', r.id); else if (r.v === 'deal') rename('deals', r.id); else if (r.v === 'domein') rename('areas', r.id); });
   window.addEventListener('hashchange', render);
 
+
+  /* ---------- kluis: versleuteld in GitHub, ontgrendeld met een wachtwoord ---------- */
+  // De gegevens staan als AES-GCM-versleuteld bestand in de repo (branch 'data').
+  // vault.enc (branch van de site) bevat het zout en het versleutelde GitHub-token.
+  // De sleutel komt uit het wachtwoord via PBKDF2. Het wachtwoord zelf wordt nergens bewaard.
+  var V = null, vdirty = {}, vsaving = false, vagain = false, vtimer = 0, vstatus = '', vhead = null;
+  var ITER = 600000, VLS = 'cockpit-vault', KLS = 'cockpit-key';
+  var te = new TextEncoder(), tdec = new TextDecoder();
+  function b64(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+  function unb64(s) { var bin = atob(s), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; }
+  function deriveKey(pw, salt, iter) {
+    return crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']).then(function (k) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    });
+  }
+  function seal(key, bytes) { var iv = crypto.getRandomValues(new Uint8Array(12)); return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, bytes).then(function (ct) { return { iv: b64(iv), ct: b64(ct) }; }); }
+  function unseal(key, o) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, key, unb64(o.ct)); }
+  function gzip(bytes) { if (!window.CompressionStream) return Promise.resolve({ z: 0, b: bytes }); return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (b) { return { z: 1, b: new Uint8Array(b) }; }); }
+  function gunzip(buf) { return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
+  function packData(key, obj) { return gzip(te.encode(JSON.stringify(obj))).then(function (g) { return seal(key, g.b).then(function (s) { s.v = 1; s.z = g.z; return JSON.stringify(s); }); }); }
+  function unpackData(key, text) { var o = JSON.parse(text); return unseal(key, o).then(function (buf) { return o.z ? gunzip(buf) : buf; }).then(function (buf) { return JSON.parse(tdec.decode(buf)); }); }
+  function gh(cfg, path, opt) {
+    opt = opt || {};
+    return fetch('https://api.github.com/repos/' + cfg.owner + '/' + cfg.repo + path, { method: opt.method || 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + cfg.token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, body: opt.body ? JSON.stringify(opt.body) : undefined })
+      .then(function (r) { if (!r.ok) { var e = new Error('GitHub ' + r.status); e.status = r.status; throw e; } return opt.raw ? r.text() : (r.status === 204 ? null : r.json()); });
+  }
+  function ghHead(cfg) { return gh(cfg, '/git/ref/heads/' + cfg.branch).then(function (r) { return r.object.sha; }, function (e) { if (e.status === 404) return null; throw e; }); }
+  function ghRead(cfg, key, sha) { return gh(cfg, '/contents/data.enc?ref=' + sha, { raw: 1 }).then(function (t) { return unpackData(key, t); }); }
+  // Schrijft de gegevens als één losse commit en zet de branch erop: zo groeit de geschiedenis niet mee.
+  function ghWrite(cfg, key, obj, exists) {
+    return packData(key, obj).then(function (text) { return gh(cfg, '/git/blobs', { method: 'POST', body: { content: text, encoding: 'utf-8' } }); })
+      .then(function (b) { return gh(cfg, '/git/trees', { method: 'POST', body: { tree: [{ path: 'data.enc', mode: '100644', type: 'blob', sha: b.sha }] } }); })
+      .then(function (t) { return gh(cfg, '/git/commits', { method: 'POST', body: { message: 'Cockpit: gegevens (versleuteld)', tree: t.sha, parents: [] } }); })
+      .then(function (c) { return (exists ? gh(cfg, '/git/refs/heads/' + cfg.branch, { method: 'PATCH', body: { sha: c.sha, force: true } }) : gh(cfg, '/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + cfg.branch, sha: c.sha } })).then(function () { return c.sha; }); });
+  }
+  function plain() { var o = {}; COLS.forEach(function (c) { o[c] = S[c]; }); return o; }
+  function setStatus(s) { vstatus = s; var e = document.getElementById('eyebrow'); if (e) e.textContent = 'Cockpit · ' + longDate(today()) + (s ? ' · ' + s : ''); }
+  function vaultSoon() { setStatus('bewaren…'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
+  function vaultSave() {
+    if (!V) return; if (vsaving) { vagain = true; return; }
+    clearTimeout(vtimer); vsaving = true; var sent = vdirty; vdirty = {};
+    ghHead(V.cfg).then(function (remote) {
+      if (remote && remote !== vhead) {
+        // Een ander toestel heeft intussen bewaard: neem die versie en leg er alleen je eigen wijzigingen op.
+        return ghRead(V.cfg, V.key, remote).then(function (R) {
+          COLS.forEach(function (c) { R[c] = R[c] || {}; });
+          Object.keys(sent).concat(Object.keys(vdirty)).forEach(function (p) { var a = p.split('/'); if (S[a[0]][a[1]]) R[a[0]][a[1]] = S[a[0]][a[1]]; else delete R[a[0]][a[1]]; });
+          load(R); softRender(); return remote;
+        });
+      }
+      return remote;
+    }).then(function (remote) { return ghWrite(V.cfg, V.key, plain(), !!remote); })
+      .then(function (sha) { vhead = sha; vsaving = false; if (vagain || Object.keys(vdirty).length) { vagain = false; vaultSoon(); } else setStatus('bewaard'); })
+      .catch(function (e) { vsaving = false; Object.keys(sent).forEach(function (k) { vdirty[k] = 1; }); setStatus('niet bewaard'); toast(e.status === 401 ? 'GitHub-token is verlopen of ongeldig: vervang het via Gegevens' : 'Bewaren lukte niet (' + (e.status || 'geen verbinding') + '). Ik probeer opnieuw.'); clearTimeout(vtimer); if (e.status !== 401) vtimer = setTimeout(vaultSave, 20000); });
+  }
+  function vaultCheck() {
+    if (!V || vsaving || Object.keys(vdirty).length || isEditing()) return;
+    ghHead(V.cfg).then(function (remote) { if (remote && remote !== vhead && !Object.keys(vdirty).length) return ghRead(V.cfg, V.key, remote).then(function (R) { if (Object.keys(vdirty).length) return; load(R); vhead = remote; softRender(); }); }).catch(function () {});
+  }
+  function vaultHeader() {
+    return fetch('vault.enc?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (h) { try { localStorage.setItem(VLS, JSON.stringify(h)); } catch (e) {} return h; }, function () { try { return JSON.parse(localStorage.getItem(VLS)); } catch (e) { return null; } });
+  }
+  function openVault(key, hdr, remember) {
+    return unseal(key, hdr).then(function (buf) {
+      var cfg = JSON.parse(tdec.decode(buf));
+      return ghHead(cfg).then(function (sha) { return sha ? ghRead(cfg, key, sha).then(function (R) { return [sha, R]; }) : [null, {}]; }).then(function (x) {
+        V = { key: key, cfg: cfg, hdr: hdr }; vhead = x[0]; load(x[1]); mode = 'vault'; loadNote = '';
+        if (remember) crypto.subtle.exportKey('raw', key).then(function (raw) { try { localStorage.setItem(KLS, b64(raw)); } catch (e) {} });
+        setStatus('bewaard'); render();
+      });
+    });
+  }
+  function startVault() {
+    vaultHeader().then(function (hdr) {
+      if (!hdr || !hdr.ct) { if (/\.github\.io$/.test(location.hostname) || /[?&]kluis/.test(location.search)) { mode = 'setup'; render(); } else startLocal(); return; }
+      V = null; mode = 'lock'; lockHdr = hdr;
+      var k = null; try { k = localStorage.getItem(KLS); } catch (e) {}
+      if (!k) { render(); return; }
+      crypto.subtle.importKey('raw', unb64(k), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']).then(function (key) { return openVault(key, hdr, false); }).catch(function (e) { if (!e || !e.status) { try { localStorage.removeItem(KLS); } catch (x) {} } lockMsg = e && e.status ? 'GitHub is niet bereikbaar (' + e.status + ').' : ''; render(); });
+    });
+  }
+  var lockHdr = null, lockMsg = '';
+  function guessRepo() { var m = /^([^.]+)\.github\.io$/.exec(location.hostname), seg = location.pathname.split('/').filter(Boolean)[0] || ''; return { owner: m ? m[1] : '', repo: m ? (seg || m[1] + '.github.io') : '' }; }
+  function inp(name, label, type, val, ph, extra) { return '<label class="kv"><span>' + label + '</span><input class="lockin" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '" ' + (extra || '') + '></label>'; }
+  function vLock() {
+    return '<form class="lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan versleuteld in GitHub. Alleen je wachtwoord maakt ze leesbaar.</p>' +
+      inp('pw', 'Wachtwoord', 'password', '', '', 'autocomplete="current-password" required autofocus') +
+      '<label class="chk"><input type="checkbox" name="remember"> Onthoud op dit toestel</label>' +
+      '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
+      '<div><button class="bd-btn" type="submit" data-label="Ontgrendel">Ontgrendel</button></div></form>';
+  }
+  function vSetup() {
+    var g = guessRepo();
+    return '<form class="lock" data-form="setup"><h2>Kluis instellen</h2><p class="muted">Eenmalig. Daarna volstaat je wachtwoord, op elk toestel.</p>' +
+      inp('pw', 'Kies een wachtwoord', 'password', '', 'Minstens 14 tekens, liefst een zin', 'autocomplete="new-password" required minlength="14"') +
+      inp('pw2', 'Herhaal het wachtwoord', 'password', '', '', 'autocomplete="new-password" required') +
+      inp('token', 'GitHub-token', 'password', '', 'github_pat_…', 'autocomplete="off" required') +
+      '<p class="small muted">Maak op GitHub een fine-grained token dat alleen deze repo mag gebruiken, met Contents op "Read and write". Het token wordt mee versleuteld.</p>' +
+      '<div class="fiche-top">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo', 'text', g.repo, '', 'required') + '</div>' +
+      '<label class="kv"><span>Bestaande gegevens (optioneel)</span><textarea class="big" name="data" placeholder="Plak hier de kopie uit Gegevens van je huidige cockpit"></textarea></label>' +
+      '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
+      '<div><button class="bd-btn" type="submit" data-label="Kluis aanmaken">Kluis aanmaken</button></div>' +
+      '<p class="small muted">Vergeet je het wachtwoord, dan zijn de gegevens niet meer te lezen. Er is geen herstel.</p>' +
+      '<div><button class="add" type="button" data-act="demo">Eerst rondkijken met voorbeelddata</button></div></form>';
+  }
+  function writeHeader(cfg, key, salt, mainBranch) {
+    return seal(key, te.encode(JSON.stringify(cfg))).then(function (s) {
+      var hdr = { v: 1, kdf: 'PBKDF2-SHA256', iter: ITER, salt: b64(salt), iv: s.iv, ct: s.ct };
+      return gh(cfg, '/contents/vault.enc?ref=' + mainBranch).then(function (f) { return f.sha; }, function (e) { if (e.status === 404) return null; throw e; })
+        .then(function (sha) { var body = { message: 'Cockpit: kluis (versleuteld)', content: btoa(JSON.stringify(hdr)), branch: mainBranch }; if (sha) body.sha = sha; return gh(cfg, '/contents/vault.enc', { method: 'PUT', body: body }); })
+        .then(function () { try { localStorage.setItem(VLS, JSON.stringify(hdr)); } catch (e) {} return hdr; });
+    });
+  }
+  // Maakt de kluis aan, of zet ze opnieuw op slot met een nieuw wachtwoord of token.
+  function buildVault(pw, cfg, data) {
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    return gh(cfg, '').then(function (repo) {
+      return deriveKey(pw, salt, ITER).then(function (key) {
+        return ghHead(cfg).then(function (head) { return ghWrite(cfg, key, data, !!head); }).then(function (sha) {
+          return writeHeader(cfg, key, salt, repo.default_branch).then(function (hdr) { V = { key: key, cfg: cfg, hdr: hdr }; vhead = sha; vdirty = {}; try { localStorage.removeItem(KLS); } catch (e) {} });
+        });
+      });
+    });
+  }
+  function ghErr(e) { return e && e.status === 401 ? 'GitHub weigert het token.' : e && e.status === 404 ? 'Repo niet gevonden, of het token mag er niet aan.' : e && e.status === 403 ? 'Het token heeft geen schrijfrechten op Contents.' : e && e.status ? 'GitHub gaf fout ' + e.status + '.' : 'Dat lukte niet. Controleer je verbinding.'; }
+  function lockUI(f, busy, msg) { var m = f.querySelector('.lockmsg'), bt = f.querySelector('button[type=submit]'); if (m) { m.textContent = msg || ''; m.hidden = !msg; } if (bt) { bt.disabled = !!busy; bt.textContent = busy ? 'Bezig…' : bt.dataset.label; } lockMsg = ''; }
+  function onLockSubmit(f) {
+    var el = f.elements;
+    if (f.dataset.form === 'unlock') {
+      var pw = el.pw.value, rem = el.remember.checked; lockUI(f, true);
+      deriveKey(pw, unb64(lockHdr.salt), lockHdr.iter || ITER).then(function (key) { return openVault(key, lockHdr, rem); })
+        .catch(function (e) { lockUI(f, false, e && e.status ? ghErr(e) : 'Dat wachtwoord klopt niet.'); });
+    } else if (f.dataset.form === 'setup') {
+      if (el.pw.value.length < 14) { lockUI(f, false, 'Kies een wachtwoord van minstens 14 tekens.'); return; }
+      if (el.pw.value !== el.pw2.value) { lockUI(f, false, 'De twee wachtwoorden zijn niet gelijk.'); return; }
+      var data = {}; COLS.forEach(function (c) { data[c] = {}; });
+      if (el.data.value.trim()) { try { var j = JSON.parse(el.data.value); COLS.forEach(function (c) { data[c] = j[c] || {}; }); } catch (x) { lockUI(f, false, 'De geplakte gegevens zijn geen geldige kopie.'); return; } }
+      var cfg = { token: el.token.value.trim(), owner: el.owner.value.trim(), repo: el.repo.value.trim(), branch: 'data' };
+      lockUI(f, true);
+      buildVault(el.pw.value, cfg, data).then(function () { load(data); mode = 'vault'; vstatus = 'bewaard'; toast('Kluis aangemaakt'); if (location.hash && location.hash !== '#vandaag') location.hash = '#vandaag'; else render(); }, function (e) { lockUI(f, false, ghErr(e) + (e && !e.status && e.message ? ' (' + e.message + ')' : '')); });
+    } else if (f.dataset.form === 'rekey') {
+      if (!V) return;
+      var npw = el.pw.value, ntok = el.token.value.trim();
+      if (!npw && !ntok) { toast('Vul een nieuw wachtwoord of een nieuw token in'); return; }
+      if (npw && npw.length < 14) { toast('Kies een wachtwoord van minstens 14 tekens'); return; }
+      if (npw && npw !== el.pw2.value) { toast('De twee wachtwoorden zijn niet gelijk'); return; }
+      var c2 = clone(V.cfg); if (ntok) c2.token = ntok;
+      if (npw) { toast('Bezig…'); buildVault(npw, c2, plain()).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, function (e) { toast(ghErr(e)); }); }
+      else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; toast('Token vervangen'); render(); }, function (e) { toast(ghErr(e)); }); }
+    }
+  }
+  function vaultPanel() {
+    return '<section class="block"><h2>Kluis</h2><p class="muted">Repo ' + esc(V.cfg.owner + '/' + V.cfg.repo) + ', branch ' + esc(V.cfg.branch) + '. Status: ' + esc(vstatus || 'bewaard') + '.</p>' +
+      '<div><button class="bd-btn secondary" data-act="lock">Vergrendel dit toestel</button></div>' +
+      '<form class="lock" data-form="rekey" style="margin:8px 0 0"><h3>Wachtwoord of token vervangen</h3>' +
+      inp('pw', 'Nieuw wachtwoord', 'password', '', 'Leeg laten om te behouden', 'autocomplete="new-password"') + inp('pw2', 'Herhaal', 'password', '', '', 'autocomplete="new-password"') +
+      inp('token', 'Nieuw GitHub-token', 'password', '', 'Leeg laten om te behouden', 'autocomplete="off"') +
+      '<div><button class="bd-btn secondary" type="submit">Vervangen</button></div></form></section>';
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') vaultCheck(); else if (V && Object.keys(vdirty).length) vaultSave(); });
+  setInterval(vaultCheck, 90000);
+  window.addEventListener('beforeunload', function (e) { if (V && (vsaving || Object.keys(vdirty).length)) { e.preventDefault(); e.returnValue = ''; } });
+
   /* ---------- start ---------- */
   render();
   if (window.claude && typeof window.claude.use === 'function') {
     var settled = false;
     var slow = setTimeout(function () { if (!settled) { loadNote = 'De opslag van Claude reageert nog niet. Even geduld.'; mode = 'wacht'; render(); } }, 10000);
     window.claude.use('db').then(function (d) { settled = true; clearTimeout(slow); loadNote = ''; if (d) { db = d; startDb(); } else { startLocal(); loadNote = 'De opslag van Claude is hier niet beschikbaar. Je werkt nu in een lokale kopie in deze browser.'; render(); } }, function () { settled = true; clearTimeout(slow); startLocal(); });
-  } else startLocal();
+  } else if (window.crypto && crypto.subtle) startVault(); else startLocal();
   // Nieuwe dag: herteken zodat "vandaag" klopt als de pagina open blijft staan.
   var lastDay = today(); setInterval(function () { if (today() !== lastDay) { lastDay = today(); softRender(); } }, 60000);
 })();
