@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit</title>
+<meta name="claude:search" content="Een persoonlijke projectmanagement-cockpit voor een manager bij een bureau. Je ziet je to do's van de dag met een top 3, een fiche per klant met doelstellingen, roadmap, blockers en stakeholders, een fiche per teamlid met sterktes, valkuilen, feedback en focuspunten, een overzicht van salestrajecten per fase en een beheerdeel met routines, deadlines en open punten per domein. Sobere pagina met tabbladen, kaarten en bewerkbare lijsten.">
+<link rel="stylesheet" href="bossdata.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bd-band app-band"><div class="bd-band-inner">
+  <img class="bd-logo" src="logo-wit.png" alt="BossData" onerror="this.remove()">
+  <div class="app-head">
+    <div>
+      <div class="bd-eyebrow" id="eyebrow">Cockpit</div>
+      <h1 id="pagetitle">Vandaag</h1>
+    </div>
+    <nav class="app-nav" aria-label="Onderdelen">
+      <a href="#vandaag" data-tab="vandaag">Vandaag</a>
+      <a href="#klanten" data-tab="klanten">Klanten</a>
+      <a href="#circle" data-tab="circle">Circle</a>
+      <a href="#sales" data-tab="sales">Sales</a>
+      <a href="#beheer" data-tab="beheer">Beheer</a>
+      <a href="#data" data-tab="data">Gegevens</a>
+    </nav>
+  </div>
+</div></header>
+<main class="bd-main bd-wide" id="main">
+  <p class="bd-note">Laden…</p>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

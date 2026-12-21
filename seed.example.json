@@ -1,0 +1,177 @@
+{
+ "clients": {
+  "voorbeeld-bv": {
+   "name": "Voorbeeld BV",
+   "status": "oranje",
+   "statusNote": "Roadmap ligt vast, maar de feed blokkeert de groei.",
+   "type": "E-commerce",
+   "role": "Pacer",
+   "rhythm": "Bi-weekly op donderdag",
+   "team": [
+    "sam"
+   ],
+   "teamExtra": "",
+   "goals": [
+    {
+     "t": "Omzet +20%",
+     "n": "Stand: +12%"
+    }
+   ],
+   "roadmap": [
+    {
+     "when": "Q1",
+     "t": "Volledige productfeed live",
+     "done": false
+    }
+   ],
+   "blockers": [
+    {
+     "t": "Feedkoppeling on hold",
+     "owner": "Klant"
+    }
+   ],
+   "decisions": [
+    {
+     "t": "Budget voor de test",
+     "done": false
+    }
+   ],
+   "stakeholders": [
+    {
+     "name": "Alex",
+     "t": "CEO",
+     "n": "Wil korte updates"
+    }
+   ],
+   "opps": [
+    {
+     "t": "Kans: SEO-traject"
+    }
+   ],
+   "commercial": [
+    {
+     "t": "Retainer + uurtarief"
+    }
+   ],
+   "links": [],
+   "notes": "",
+   "updated": "2026-01-05"
+  }
+ },
+ "people": {
+  "sam": {
+   "name": "Sam Voorbeeld",
+   "role": "Consultant",
+   "rhythm": "Weekly op maandag",
+   "match": "",
+   "note": "",
+   "strengths": [
+    {
+     "t": "Denkt verder dan de taak",
+     "n": ""
+    }
+   ],
+   "pitfalls": [
+    {
+     "t": "Tijd inschatten",
+     "n": ""
+    }
+   ],
+   "focus": [
+    {
+     "t": "Time management",
+     "n": "",
+     "done": false
+    }
+   ],
+   "agenda": [
+    {
+     "t": "Feedback op de klantmeeting",
+     "done": false
+    }
+   ],
+   "feedback": [
+    {
+     "date": "2026-01-05",
+     "t": "Sterke intro, mag bondiger.",
+     "n": "Van jou"
+    }
+   ],
+   "notes": "",
+   "updated": "2026-01-05"
+  }
+ },
+ "todos": {
+  "t01": {
+   "title": "Roadmap bevestigen met Voorbeeld BV",
+   "date": "2026-01-05",
+   "top": true,
+   "done": false,
+   "client": "voorbeeld-bv",
+   "person": "",
+   "order": 1
+  }
+ },
+ "days": {},
+ "deals": {
+  "voorbeeld-upsell": {
+   "name": "Voorbeeld BV: SEO-traject",
+   "stage": "Voorstel",
+   "kind": "Upsell",
+   "statusNote": "Voorstel verstuurd, wacht op feedback.",
+   "next": "Opvolgen",
+   "nextDate": "2026-01-12",
+   "amount": 36000,
+   "chance": 50,
+   "team": "Sam",
+   "client": "voorbeeld-bv",
+   "pitch": [
+    {
+     "t": "20 pagina's per maand"
+    }
+   ],
+   "stakeholders": [],
+   "open": [],
+   "timeline": [],
+   "commercial": [],
+   "links": [],
+   "notes": "",
+   "updated": "2026-01-05"
+  }
+ },
+ "areas": {
+  "facturatie": {
+   "order": 1,
+   "name": "Facturatie en betalingen",
+   "status": "groen",
+   "statusNote": "Loopt.",
+   "team": "Office",
+   "routines": [
+    {
+     "when": "Dinsdag",
+     "t": "Betaalbatch"
+    }
+   ],
+   "deadlines": [
+    {
+     "date": "2026-01-10",
+     "t": "Facturen van de maand versturen",
+     "done": false
+    }
+   ],
+   "points": [
+    {
+     "t": "Wanbetalers opvolgen",
+     "owner": "Office",
+     "done": false
+    }
+   ],
+   "figures": [],
+   "decisions": [],
+   "stakeholders": [],
+   "links": [],
+   "notes": "",
+   "updated": "2026-01-05"
+  }
+ }
+}
