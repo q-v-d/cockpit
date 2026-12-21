@@ -264,6 +264,10 @@
     }).join('') + '</div>';
     return h + '<button class="add" data-act="addrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '">+ ' + esc(cfg.add || 'Toevoegen') + '</button>';
   }
+  // Wat er recent gebeurde (meetings, mails, Slack, Trello), dagelijks aangevuld door Claude. Nieuwste bovenaan.
+  function recentBlock(col, id, o) {
+    return block('Recent', 'Sinds de vorige keer, nieuwste bovenaan', rows(col, id, 'recent', o.recent, { pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat gebeurde er', extra: { k: 'n', ph: 'Bron' }, add: 'Gebeurtenis' }));
+  }
   function block(title, sub, body) { return '<section class="block" id="s-' + slug(title) + '"><div class="block-head"><h2>' + title + '</h2>' + (sub ? '<span class="small muted">' + sub + '</span>' : '') + '</div>' + body + '</section>'; }
   function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? '<div>' + items.sort(sortTodos).map(function (t, i) { return todoRow(t, i); }).join('') + '</div>' : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra)); }
 
@@ -310,7 +314,8 @@
       '<label class="kv"><span>Waar staan we, in één zin</span>' + field('clients', id, 'statusNote', c.statusNote, 'Waarom deze status?') + '</label>' +
       '<div class="kv"><span>Team</span><div class="team">' + list('people').sort(byName).map(function (p) { return '<label><input type="checkbox" data-team="' + esc(id) + '|' + esc(p.id) + '"' + ((c.team || []).indexOf(p.id) >= 0 ? ' checked' : '') + '> ' + esc(p.name.split(' ')[0]) + '</label>'; }).join('') + '</div>' + field('clients', id, 'teamExtra', c.teamExtra, 'Ook betrokken buiten je circle') + '</div>' +
       '<p class="small muted">Laatst bijgewerkt: ' + esc(c.updated ? longDate(c.updated) : 'nog niet') + '</p></section>';
-    h = h.replace('<section class="panel soft">', jump([['Werven', 'Grote werven'], ['Doelen', 'Doelstellingen'], ['Roadmap'], ['Blockers'], ['Wacht op klant', 'Wacht op de klant'], ['Stakeholders'], ['Kansen', 'Kansen en risico\u2019s'], ['Commercieel'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
+    h = h.replace('<section class="panel soft">', jump([['Recent'], ['Werven', 'Grote werven'], ['Doelen', 'Doelstellingen'], ['Roadmap'], ['Blockers'], ['Wacht op klant', 'Wacht op de klant'], ['Stakeholders'], ['Kansen', 'Kansen en risico\u2019s'], ['Commercieel'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
+    h += recentBlock('clients', id, c);
     h += wervenBlock(id, c);
     h += '<div class="grid2">';
     h += block('Doelstellingen', 'Waar sturen we op', rows('clients', id, 'goals', c.goals, { ph: 'Doel of target', extra: { k: 'n', ph: 'Stand of bron' }, add: 'Doel' }));
@@ -355,7 +360,8 @@
       '<label class="kv"><span>Ritme</span>' + field('people', id, 'rhythm', p.rhythm, 'Weekly, quarterly one-on-one') + '</label>' +
       '<label class="kv"><span>Herken in agenda</span>' + field('people', id, 'match', p.match, 'Extra trefwoorden, met komma') + '</label></div>' +
       '<label class="kv"><span>Nu belangrijk</span>' + field('people', id, 'note', p.note, 'Afwezigheid, context, wat speelt er') + '</label></section>';
-    h = h.replace('<section class="panel soft">', jump([['Klanten'], ['Sterktes'], ['Valkuilen'], ['Focus', 'Focuspunten ontwikkeling'], ['Agenda', 'Agenda volgende gesprek'], ['Feedback'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
+    h = h.replace('<section class="panel soft">', jump([['Recent'], ['Klanten'], ['Sterktes'], ['Valkuilen'], ['Focus', 'Focuspunten ontwikkeling'], ['Agenda', 'Agenda volgende gesprek'], ['Feedback'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
+    h += recentBlock('people', id, p);
     var cs = clientsOf(id);
     h += block('Klanten', cs.length + ' klant' + (cs.length === 1 ? '' : 'en'), cs.length ? cs.map(function (c) {
       return '<details class="klant"><summary><span class="nm">' + esc(c.name) + '</span>' + pill(c.status) + '</summary><div class="in">' +
