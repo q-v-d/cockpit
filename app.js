@@ -626,6 +626,16 @@
   }
   var lockHdr = null, lockMsg = '';
   function guessRepo() { var m = /^([^.]+)\.github\.io$/.exec(location.hostname), seg = location.pathname.split('/').filter(Boolean)[0] || ''; return { owner: m ? m[1] : '', repo: m ? (seg || m[1] + '.github.io') : '' }; }
+  // Tokenveld als gewoon tekstveld: wachtwoordbeheerders kapen anders het plakken.
+  var TOKX = 'autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"';
+  var pasteBtn = '<div><button class="add" type="button" data-act="pastetoken">Plak token van klembord</button></div>';
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-act="pastetoken"]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var f = b.closest('form'), t = f && f.querySelector('input[name="token"]'); if (!t) return;
+    if (!navigator.clipboard || !navigator.clipboard.readText) { toast('Je browser laat dat niet toe: plak met rechtermuisklik'); t.focus(); return; }
+    navigator.clipboard.readText().then(function (x) { x = (x || '').trim(); if (!x) { toast('Je klembord is leeg'); return; } t.value = x; toast('Token geplakt'); }, function () { toast('Geen toegang tot het klembord: plak met rechtermuisklik'); t.focus(); });
+  }, true);
   function inp(name, label, type, val, ph, extra) { return '<label class="kv"><span>' + label + '</span><input class="lockin" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '" ' + (extra || '') + '></label>'; }
   function vLock() {
     return '<form class="lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan versleuteld in GitHub. Alleen je wachtwoord maakt ze leesbaar.</p>' +
@@ -639,7 +649,7 @@
     return '<form class="lock" data-form="setup"><h2>Kluis instellen</h2><p class="muted">Eenmalig. Daarna volstaat je wachtwoord, op elk toestel.</p>' +
       inp('pw', 'Kies een wachtwoord', 'password', '', 'Minstens 14 tekens, liefst een zin', 'autocomplete="new-password" required minlength="14"') +
       inp('pw2', 'Herhaal het wachtwoord', 'password', '', '', 'autocomplete="new-password" required') +
-      inp('token', 'GitHub-token', 'password', '', 'github_pat_…', 'autocomplete="off" required') +
+      inp('token', 'GitHub-token', 'text', '', 'github_pat_…', TOKX + ' required') + pasteBtn +
       '<p class="small muted">Maak op GitHub een fine-grained token dat alleen deze repo mag gebruiken, met Contents op "Read and write". Het token wordt mee versleuteld.</p>' +
       '<div class="fiche-top">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo', 'text', g.repo, '', 'required') + '</div>' +
       '<label class="kv"><span>Bestaande gegevens (optioneel)</span><textarea class="big" name="data" placeholder="Plak hier de kopie uit Gegevens van je huidige cockpit"></textarea></label>' +
@@ -699,7 +709,7 @@
       '<div><button class="bd-btn secondary" data-act="lock">Vergrendel dit toestel</button></div>' +
       '<form class="lock" data-form="rekey" style="margin:8px 0 0"><h3>Wachtwoord of token vervangen</h3>' +
       inp('pw', 'Nieuw wachtwoord', 'password', '', 'Leeg laten om te behouden', 'autocomplete="new-password"') + inp('pw2', 'Herhaal', 'password', '', '', 'autocomplete="new-password"') +
-      inp('token', 'Nieuw GitHub-token', 'password', '', 'Leeg laten om te behouden', 'autocomplete="off"') +
+      inp('token', 'Nieuw GitHub-token', 'text', '', 'Leeg laten om te behouden', TOKX) + pasteBtn +
       '<div><button class="bd-btn secondary" type="submit">Vervangen</button></div></form></section>';
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') vaultCheck(); else if (V && Object.keys(vdirty).length) vaultSave(); });
