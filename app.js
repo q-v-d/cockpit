@@ -177,9 +177,19 @@
     var later = all.filter(function (t) { return !t.done && t.date && t.date > td; });
     var done = all.filter(function (t) { return t.done && t.doneAt === td; });
     var h = '<div class="cols"><div class="stack">';
+    var d0 = S.days[td] || {}, brief = (d0.brief || []).filter(function (b) { return b.t; }), mails = d0.mails || [];
+    if (brief.length) h += '<section class="panel soft"><div class="block-head"><h2>Vandaag in het kort</h2>' + (d0.mailAt ? '<span class="small muted">mail gelezen tot ' + esc(d0.mailAt) + '</span>' : '') + '</div><ul class="brief">' + brief.map(function (b) { return '<li>' + esc(b.t) + '</li>'; }).join('') + '</ul></section>';
     h += '<section class="block top3"><div class="block-head"><h2>Top 3 van vandaag</h2>' +
       (top.length > 3 ? '<span class="small danger">' + top.length + ' gekozen, kies er 3</span>' : '<span class="small muted">De drie dingen die vandaag af moeten</span>') + '</div>' +
       (top.length ? '<div>' + top.map(function (t, i) { return todoRow(t, i, i + 1); }).join('') + '</div>' : '<p class="empty">Nog geen top 3. Zet een ster bij de taken die vandaag het verschil maken.</p>') + '</section>';
+    if (mails.length) {
+      var mo = mails.filter(function (m) { return !m.done; }).length;
+      h += '<section class="block"><div class="block-head"><h2>Mails om te behandelen</h2><span class="small muted">' + mo + ' open' + (d0.mailAt ? ', stand ' + esc(d0.mailAt) : '') + '</span></div><div>' + mails.map(function (m, i) {
+        return '<div class="todo mail' + (m.done ? ' done' : '') + '"><input type="checkbox" data-check="' + esc('days|' + td + '|mails.' + i + '.done') + '"' + (m.done ? ' checked' : '') + ' aria-label="Behandeld">' +
+          '<div><div class="t-title"><b>' + esc(m.who || '') + '</b>' + (m.t ? ' · ' + esc(m.t) : '') + '</div><div class="small muted">' + esc(m.act || '') + '</div>' +
+          '<div class="meta" style="margin-top:6px">' + (safeUrl(m.url) ? '<a class="chip" href="' + esc(m.url) + '" target="_blank" rel="noopener">Open mail</a>' : '') + (m.done ? '' : '<button class="chip" data-act="mail2todo" data-i="' + i + '">Maak to do</button>') + '</div></div></div>';
+      }).join('') + '</div>' + (d0.mailScope ? '<p class="small muted">' + esc(d0.mailScope) + '</p>' : '') + '</section>';
+    }
     h += '<section class="block"><div class="block-head"><h2>Ook vandaag</h2><span class="small muted">' + rest.length + ' open</span></div>' +
       (rest.length ? '<div>' + rest.map(function (t, i) { return todoRow(t, i); }).join('') + '</div>' : '<p class="empty">Niets anders voor vandaag.</p>') + quickAdd() + '</section>';
     if (done.length) h += '<section class="block"><h3>Afgewerkt vandaag</h3><div>' + done.map(function (t, i) { return todoRow(t, i); }).join('') + '</div></section>';
@@ -230,6 +240,7 @@
       var nt = openTodos(function (t) { return t.client === c.id; }).length;
       return '<a class="card" href="#klant-' + esc(c.id) + '"><h3><span>' + esc(c.name) + '</span>' + pill(c.status) + '</h3>' +
         '<p class="small">' + esc(c.statusNote || '') + '</p>' +
+        wervenList(c, 4) +
         (next ? '<p class="small muted"><b>Volgende:</b> ' + esc((next.when ? next.when + ': ' : '') + next.t) + '</p>' : '') +
         '<div class="facts">' + (teamNames(c) ? '<span class="chip">' + esc(teamNames(c)) + '</span>' : '') + (bl ? '<span class="chip">' + bl + ' blocker' + (bl === 1 ? '' : 's') + '</span>' : '') + (nt ? '<span class="chip">' + nt + ' to do' + (nt === 1 ? '' : "'s") + '</span>' : '') + '</div></a>';
     }).join('') + '</div>';
@@ -241,7 +252,7 @@
     if (cfg.pre) gt = (cfg.check ? 'auto ' : '') + 'minmax(70px,.45fr) minmax(0,1.7fr)' + (cfg.extra ? ' minmax(0,1fr)' : '') + ' auto';
     var h = '<div class="rows">' + items.map(function (it, i) {
       var b = key + '.' + i + '.';
-      return '<div class="row' + (cfg.check && it.done ? ' isdone' : '') + '" style="grid-template-columns:' + gt + '">' +
+      return '<div class="row' + (cfg.check ? ' haschk' : '') + (cfg.check && it.done ? ' isdone' : '') + '" style="grid-template-columns:' + gt + '">' +
         (cfg.check ? '<input type="checkbox" data-check="' + esc(col + '|' + id + '|' + b + 'done') + '"' + (it.done ? ' checked' : '') + ' aria-label="Klaar">' : '') +
         (cfg.pre ? '<div class="c-pre">' + (cfg.pre.date ? '<input type="date" class="f" data-bind="' + esc(col + '|' + id + '|' + b + cfg.pre.k) + '" value="' + esc(it[cfg.pre.k] || '') + '" aria-label="' + esc(cfg.pre.ph) + '">' : field(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph, 'small')) + '</div>' : '') +
         '<div class="c-main">' + field(col, id, b + 't', it.t, cfg.ph) + '</div>' +
@@ -250,8 +261,39 @@
     }).join('') + '</div>';
     return h + '<button class="add" data-act="addrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '">+ ' + esc(cfg.add || 'Toevoegen') + '</button>';
   }
-  function block(title, sub, body) { return '<section class="block"><div class="block-head"><h2>' + title + '</h2>' + (sub ? '<span class="small muted">' + sub + '</span>' : '') + '</div>' + body + '</section>'; }
+  function block(title, sub, body) { return '<section class="block" id="s-' + slug(title) + '"><div class="block-head"><h2>' + title + '</h2>' + (sub ? '<span class="small muted">' + sub + '</span>' : '') + '</div>' + body + '</section>'; }
   function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? '<div>' + items.sort(sortTodos).map(function (t, i) { return todoRow(t, i); }).join('') + '</div>' : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra)); }
+
+  var KINDS = { blocker: { w: 'Blocker', c: 'bad' }, versneller: { w: 'Versneller', c: 'good' }, werf: { w: 'Werf', c: 'plain' } };
+  function kindOf(w) { return KINDS[w.kind] ? w.kind : 'werf'; }
+  function jump(items) { return '<nav class="jump" aria-label="Ga naar">' + items.map(function (t) { return '<button data-act="jump" data-k="s-' + slug(t[1] || t[0]) + '">' + esc(t[0]) + '</button>'; }).join('') + '</nav>'; }
+  function wervenCount(c) { var n = { blocker: 0, versneller: 0, werf: 0 }; (c.werven || []).forEach(function (w) { if (w.t && !w.done) n[kindOf(w)]++; }); return n; }
+  function wervenSub(c) { var n = wervenCount(c), p = []; if (n.blocker) p.push(n.blocker + ' blocker' + (n.blocker === 1 ? '' : 's')); if (n.versneller) p.push(n.versneller + ' versneller' + (n.versneller === 1 ? '' : 's')); if (n.werf) p.push(n.werf + ' lopend'); return p.join(' · '); }
+  function wervenBlock(id, c) {
+    var ws = c.werven || [];
+    var h = ws.map(function (w, i) {
+      var b = 'werven.' + i + '.', k = kindOf(w);
+      return '<div class="werf k-' + k + (w.done ? ' isdone' : '') + '"><div class="werf-head">' +
+        '<input type="checkbox" data-check="' + esc('clients|' + id + '|' + b + 'done') + '"' + (w.done ? ' checked' : '') + ' aria-label="Afgerond">' +
+        '<div class="c-main">' + field('clients', id, b + 't', w.t, 'Werf, in een paar woorden', 'werf-t') + '</div>' +
+        '<button class="ib" data-act="delrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>' +
+        field('clients', id, b + 'n', w.n, 'Deelpunten, één per lijn', 'multi') +
+        '<div class="werf-foot"><select class="f" aria-label="Soort" data-bind="' + esc('clients|' + id + '|' + b + 'kind') + '">' + Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + KINDS[x].w + '</option>'; }).join('') + '</select>' +
+        field('clients', id, b + 'owner', w.owner, 'Wie trekt dit', 'small') + '</div></div>';
+    }).join('');
+    return block('Grote werven', wervenSub(c) || 'Versnellers en blockers', (ws.length ? '<div class="werven">' + h + '</div>' : '<p class="empty">Nog geen werven. Zet hier de drie tot zes grote thema\'s die het tempo bepalen.</p>') + '<button class="add" data-act="addrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven">+ Werf</button>');
+  }
+  function wervenList(c, max) {
+    var ws = (c.werven || []).filter(function (w) { return w.t && !w.done; });
+    if (!ws.length) return '';
+    return '<ul class="wlist">' + ws.slice(0, max || 99).map(function (w) { return '<li class="k-' + kindOf(w) + '"><span>' + esc(w.t) + '</span></li>'; }).join('') + (max && ws.length > max ? '<li class="more">+ ' + (ws.length - max) + ' meer</li>' : '') + '</ul>';
+  }
+  function wervenFull(c) {
+    var ws = (c.werven || []).filter(function (w) { return w.t && !w.done; });
+    if (!ws.length) return '<p class="empty">Nog geen werven ingevuld.</p>';
+    return '<div class="werven ro">' + ws.map(function (w) { var k = kindOf(w), pts = String(w.n || '').split('\n').map(function (x) { return x.replace(/^\s*[-•]\s*/, '').trim(); }).filter(Boolean);
+      return '<div class="werf k-' + k + '"><div class="werf-ro"><b>' + esc(w.t) + '</b><span class="tag">' + KINDS[k].w + (w.owner ? ' · ' + esc(w.owner) : '') + '</span></div>' + (pts.length ? '<ul>' + pts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>'; }).join('') + '</div>';
+  }
 
   function vKlant(id) {
     var c = S.clients[id];
@@ -265,10 +307,12 @@
       '<label class="kv"><span>Waar staan we, in één zin</span>' + field('clients', id, 'statusNote', c.statusNote, 'Waarom deze status?') + '</label>' +
       '<div class="kv"><span>Team</span><div class="team">' + list('people').sort(byName).map(function (p) { return '<label><input type="checkbox" data-team="' + esc(id) + '|' + esc(p.id) + '"' + ((c.team || []).indexOf(p.id) >= 0 ? ' checked' : '') + '> ' + esc(p.name.split(' ')[0]) + '</label>'; }).join('') + '</div>' + field('clients', id, 'teamExtra', c.teamExtra, 'Ook betrokken buiten je circle') + '</div>' +
       '<p class="small muted">Laatst bijgewerkt: ' + esc(c.updated ? longDate(c.updated) : 'nog niet') + '</p></section>';
+    h = h.replace('<section class="panel soft">', jump([['Werven', 'Grote werven'], ['Doelen', 'Doelstellingen'], ['Roadmap'], ['Blockers'], ['Wacht op klant', 'Wacht op de klant'], ['Stakeholders'], ['Kansen', 'Kansen en risico\u2019s'], ['Commercieel'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
+    h += wervenBlock(id, c);
     h += '<div class="grid2">';
     h += block('Doelstellingen', 'Waar sturen we op', rows('clients', id, 'goals', c.goals, { ph: 'Doel of target', extra: { k: 'n', ph: 'Stand of bron' }, add: 'Doel' }));
     h += block('Roadmap', 'Wat komt wanneer', rows('clients', id, 'roadmap', c.roadmap, { check: 1, pre: { k: 'when', ph: 'Wanneer' }, ph: 'Mijlpaal', add: 'Mijlpaal' }));
-    h += block('Blockers', 'Wat houdt het tempo tegen', rows('clients', id, 'blockers', c.blockers, { ph: 'Blocker', extra: { k: 'owner', ph: 'Wie lost het op' }, add: 'Blocker' }));
+    h += block('Blockers', 'Concreet, met eigenaar', rows('clients', id, 'blockers', c.blockers, { ph: 'Blocker', extra: { k: 'owner', ph: 'Wie lost het op' }, add: 'Blocker' }));
     h += block('Wacht op de klant', 'Beslissingen en input', rows('clients', id, 'decisions', c.decisions, { check: 1, ph: 'Wat moet de klant beslissen of aanleveren', add: 'Punt' }));
     h += block('Stakeholders', 'Wie is wie', rows('clients', id, 'stakeholders', c.stakeholders, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Hoe mee omgaan' }, add: 'Stakeholder' }));
     h += block('Kansen en risico\u2019s', 'Upsell, churn, relatie', rows('clients', id, 'opps', c.opps, { ph: 'Kans of risico', add: 'Kans of risico' }));
@@ -308,10 +352,12 @@
       '<label class="kv"><span>Ritme</span>' + field('people', id, 'rhythm', p.rhythm, 'Weekly, quarterly one-on-one') + '</label>' +
       '<label class="kv"><span>Herken in agenda</span>' + field('people', id, 'match', p.match, 'Extra trefwoorden, met komma') + '</label></div>' +
       '<label class="kv"><span>Nu belangrijk</span>' + field('people', id, 'note', p.note, 'Afwezigheid, context, wat speelt er') + '</label></section>';
+    h = h.replace('<section class="panel soft">', jump([['Klanten'], ['Sterktes'], ['Valkuilen'], ['Focus', 'Focuspunten ontwikkeling'], ['Agenda', 'Agenda volgende gesprek'], ['Feedback'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
     var cs = clientsOf(id);
     h += block('Klanten', cs.length + ' klant' + (cs.length === 1 ? '' : 'en'), cs.length ? cs.map(function (c) {
       return '<details class="klant"><summary><span class="nm">' + esc(c.name) + '</span>' + pill(c.status) + '</summary><div class="in">' +
         '<p>' + esc(c.statusNote || '') + '</p>' +
+        '<div><div class="bd-label">Grote werven</div>' + wervenFull(c) + '</div>' +
         '<div class="grid2" style="gap:14px 28px"><div><div class="bd-label">Doelstellingen</div>' + li(c.goals) + '</div><div><div class="bd-label">Roadmap</div>' + li((c.roadmap || []).filter(function (r) { return !r.done; })) + '</div>' +
         '<div><div class="bd-label">Blockers</div>' + li(c.blockers) + '</div><div><div class="bd-label">Stakeholders</div>' + ((c.stakeholders || []).filter(function (s) { return s.name; }).length ? '<ul>' + c.stakeholders.filter(function (s) { return s.name; }).slice(0, 5).map(function (s) { return '<li>' + esc(s.name + (s.t ? ', ' + s.t : '')) + '</li>'; }).join('') + '</ul>' : '<p class="empty">Nog niets ingevuld.</p>') + '</div></div>' +
         '<a class="back" href="#klant-' + esc(c.id) + '">Open de volledige klantfiche →</a></div></details>';
@@ -455,7 +501,7 @@
     if (t.dataset.check) { b = t.dataset.check.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.checked); if (b[0] === 'todos') o.doneAt = t.checked ? today() : ''; touch(b[0], o); persistNow(b[0], b[1]); render(); return; }
     if (t.dataset.team) { b = t.dataset.team.split('|'); o = own('clients', b[0]); if (!o) return; o.team = (o.team || []).filter(function (x) { return x !== b[1]; }); if (t.checked) o.team.push(b[1]); touch('clients', o); persistNow('clients', b[0]); }
   });
-  main.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName === 'TEXTAREA' && e.target.classList.contains('f') && !/notes$/.test(e.target.dataset.bind || '')) { e.preventDefault(); e.target.blur(); } });
+  main.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName === 'TEXTAREA' && e.target.classList.contains('f') && !e.target.classList.contains('multi') && !/notes$/.test(e.target.dataset.bind || '')) { e.preventDefault(); e.target.blur(); } });
   main.addEventListener('submit', function (e) {
     e.preventDefault(); var f = e.target; if (f.dataset.form !== 'todo') return;
     var el = f.elements; var title = el.title.value.trim(); if (!title) return;
@@ -465,9 +511,11 @@
   main.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'); if (!t) return; var a = t.dataset.act, o, id;
     if (a === 'filter') { filter = t.dataset.k; render(); }
+    else if (a === 'jump') { var sec = document.getElementById(t.dataset.k); if (sec) sec.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
+    else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); render(); } }
     else if (a === 'top') { o = own('todos', t.dataset.id); if (o) { o.top = !o.top; persistNow('todos', o.id); render(); } }
     else if (a === 'deltodo') { delete S.todos[t.dataset.id]; persistNow('todos', t.dataset.id); render(); }
-    else if (a === 'addrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; if (!Array.isArray(o[t.dataset.key])) o[t.dataset.key] = []; var row = {}; if (t.dataset.key === 'feedback') { row.date = today(); o[t.dataset.key].unshift(row); focusAfter = '[data-bind="' + t.dataset.col + '|' + t.dataset.id + '|feedback.0.t"]'; } else { o[t.dataset.key].push(row); focusAfter = '[data-bind^="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.' + (o[t.dataset.key].length - 1) + '."]'; } touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
+    else if (a === 'addrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; if (!Array.isArray(o[t.dataset.key])) o[t.dataset.key] = []; var row = {}; if (t.dataset.key === 'werven') row.kind = 'werf'; if (t.dataset.key === 'feedback') { row.date = today(); o[t.dataset.key].unshift(row); focusAfter = '[data-bind="' + t.dataset.col + '|' + t.dataset.id + '|feedback.0.t"]'; } else { o[t.dataset.key].push(row); focusAfter = '[data-bind^="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.' + (o[t.dataset.key].length - 1) + '."]'; } touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
     else if (a === 'delrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; o[t.dataset.key].splice(+t.dataset.i, 1); touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
     else if (a === 'newclient' || a === 'newperson') { var col = a === 'newclient' ? 'clients' : 'people'; id = uid(a === 'newclient' ? 'k' : 'p'); S[col][id] = { id: id, name: a === 'newclient' ? 'Nieuwe klant' : 'Nieuw teamlid', status: 'groen', updated: today() }; persistNow(col, id); location.hash = (a === 'newclient' ? '#klant-' : '#persoon-') + id; setTimeout(rename, 50, col, id); }
     else if (a === 'newdeal' || a === 'newarea') { var c2 = a === 'newdeal' ? 'deals' : 'areas'; id = uid(a === 'newdeal' ? 'd' : 'a'); S[c2][id] = a === 'newdeal' ? { id: id, name: 'Nieuw traject', stage: 'Lead', updated: today() } : { id: id, name: 'Nieuw domein', status: 'groen', updated: today() }; persistNow(c2, id); location.hash = (a === 'newdeal' ? '#deal-' : '#domein-') + id; setTimeout(rename, 50, c2, id); }

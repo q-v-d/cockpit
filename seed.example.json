@@ -55,7 +55,23 @@
    ],
    "links": [],
    "notes": "",
-   "updated": "2026-01-05"
+   "updated": "2026-01-05",
+   "werven": [
+    {
+     "t": "Meting op orde",
+     "kind": "blocker",
+     "owner": "Team data",
+     "n": "- Conversies komen dubbel binnen\n- Dashboard wacht op backenddata",
+     "done": false
+    },
+    {
+     "t": "Nieuw kanaal testen",
+     "kind": "versneller",
+     "owner": "Consultant",
+     "n": "- Test van zes weken\n- Budget uit bestaande campagnes",
+     "done": false
+    }
+   ]
   }
  },
  "people": {
