@@ -481,7 +481,7 @@
   /* ---- gegevens ---- */
   function vData() {
     var n = function (c) { return Object.keys(S[c]).length; };
-    var where = mode === 'vault' ? 'Versleuteld in je GitHub-repo. Zonder je wachtwoord zijn ze niet te lezen, ook niet door wie het bestand downloadt. Elke wijziging wordt na een paar seconden bewaard en is daarna op al je toestellen zichtbaar.' : mode === 'db' ? 'In Claude, bij dit artifact. Alleen jij als eigenaar kan de gegevens lezen en wijzigen, ook als je de pagina deelt.' : 'In deze browser (localStorage). Wis je je browsergegevens, dan zijn ze weg: maak geregeld een kopie.';
+    var where = mode === 'vault' ? 'In je private GitHub-repo ' + esc(dcfg(V.cfg).owner + '/' + dcfg(V.cfg).repo) + ', één bestand per item. Dat is de hoofdbron. Elke wijziging wordt na een paar seconden bewaard en is daarna op al je toestellen zichtbaar.' : mode === 'db' ? 'In Claude, bij dit artifact. Alleen jij als eigenaar kan de gegevens lezen en wijzigen, ook als je de pagina deelt.' : 'In deze browser (localStorage). Wis je je browsergegevens, dan zijn ze weg: maak geregeld een kopie.';
     return (mode === 'vault' ? vaultPanel() : '') + '<section class="block"><h2>Waar staan je gegevens?</h2><p>' + where + '</p><p class="muted">' + n('clients') + ' klanten, ' + n('people') + ' teamleden, ' + n('deals') + ' salestrajecten, ' + n('areas') + ' beheerdomeinen, ' + n('todos') + ' to do\'s, ' + n('days') + ' agendadagen.</p></section>' +
       '<section class="block"><h2>Kopie maken</h2><p class="muted">Alle gegevens als tekst. Bewaar ze op een veilige plek: er staan persoonlijke notities over collega\'s in.</p><div><button class="bd-btn secondary" data-act="export">Toon en kopieer</button></div><textarea class="big" id="exp" readonly hidden aria-label="Kopie van de gegevens"></textarea></section>' +
       '<section class="block"><h2>Gegevens laden</h2><p class="muted">Plak een eerder gemaakte kopie. Bestaande fiches met dezelfde naam worden overschreven, de rest blijft staan.</p><textarea class="big" id="imp" placeholder="Plak hier de kopie" aria-label="Kopie om te laden"></textarea><div><button class="bd-btn secondary" data-act="import">Laden</button></div></section>' +
@@ -544,8 +544,9 @@
 
 
   /* ---------- kluis: versleuteld in GitHub, ontgrendeld met een wachtwoord ---------- */
-  // De gegevens staan als AES-GCM-versleuteld bestand in de repo (branch 'data').
-  // vault.enc (branch van de site) bevat het zout en het versleutelde GitHub-token.
+  // De gegevens staan leesbaar en gestructureerd in een aparte PRIVATE repo (standaard cockpit-data):
+  // één JSON-bestand per item, bv. clients/abflex.json. Dat is de hoofdbron.
+  // vault.enc (in de publieke repo van de site) bevat het zout en het versleutelde GitHub-token.
   // De sleutel komt uit het wachtwoord via PBKDF2. Het wachtwoord zelf wordt nergens bewaard.
   var V = null, vdirty = {}, vsaving = false, vagain = false, vtimer = 0, vstatus = '', vhead = null;
   var ITER = 600000, VLS = 'cockpit-vault', KLS = 'cockpit-key';
@@ -570,45 +571,108 @@
   }
   function ghHead(cfg) { return gh(cfg, '/git/ref/heads/' + cfg.branch).then(function (r) { return r.object.sha; }, function (e) { if (e.status === 404) return null; throw e; }); }
   function ghRead(cfg, key, sha) { return gh(cfg, '/contents/data.enc?ref=' + sha, { raw: 1 }).then(function (t) { return unpackData(key, t); }); }
-  // Schrijft de gegevens als één losse commit en zet de branch erop: zo groeit de geschiedenis niet mee.
-  function ghWrite(cfg, key, obj, exists) {
-    return packData(key, obj).then(function (text) { return gh(cfg, '/git/blobs', { method: 'POST', body: { content: text, encoding: 'utf-8' } }); })
-      .then(function (b) { return gh(cfg, '/git/trees', { method: 'POST', body: { tree: [{ path: 'data.enc', mode: '100644', type: 'blob', sha: b.sha }] } }); })
-      .then(function (t) { return gh(cfg, '/git/commits', { method: 'POST', body: { message: 'Cockpit: gegevens (versleuteld)', tree: t.sha, parents: [] } }); })
-      .then(function (c) { return (exists ? gh(cfg, '/git/refs/heads/' + cfg.branch, { method: 'PATCH', body: { sha: c.sha, force: true } }) : gh(cfg, '/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + cfg.branch, sha: c.sha } })).then(function () { return c.sha; }); });
+  /* ---------- gegevensrepo: één bestand per item ---------- */
+  var vcache = {}, vtree = null;
+  function dcfg(cfg) { return { token: cfg.token, owner: cfg.dataOwner || cfg.owner, repo: cfg.dataRepo || 'cockpit-data', branch: cfg.dataBranch || 'main' }; }
+  function utf8b64(t) { return b64(te.encode(t)); }
+  function fileText(o) { return JSON.stringify(o, null, 2) + '\n'; }
+  function pathOf(k) { var a = k.split('/'); return a[0] + '/' + a[1] + '.json'; }
+  // Kop van de gegevensrepo; null als de repo nog leeg is.
+  function dHead(c) { return gh(c, '/git/ref/heads/' + c.branch).then(function (r) { return r.object.sha; }, function (e) { if (e.status === 404 || e.status === 409) return null; throw e; }); }
+  function pool(items, n, fn) { var i = 0, out = []; function next() { if (i >= items.length) return Promise.resolve(); var k = i++; return fn(items[k]).then(function (r) { out[k] = r; return next(); }); } var w = []; for (var t = 0; t < Math.min(n, items.length); t++) w.push(next()); return Promise.all(w).then(function () { return out; }); }
+  // Leest alle items; haalt alleen bestanden op die veranderd zijn sinds de vorige keer.
+  function dRead(c, sha) {
+    return gh(c, '/git/commits/' + sha).then(function (cm) {
+      return gh(c, '/git/trees/' + cm.tree.sha + '?recursive=1').then(function (t) {
+        var want = (t.tree || []).filter(function (e) { var m = /^([a-z]+)\/([A-Za-z0-9._-]+)\.json$/.exec(e.path); return e.type === 'blob' && m && COLS.indexOf(m[1]) >= 0; });
+        var nc = {};
+        return pool(want, 8, function (e) {
+          if (vcache[e.path] && vcache[e.path].sha === e.sha) { nc[e.path] = vcache[e.path]; return Promise.resolve(); }
+          return gh(c, '/git/blobs/' + e.sha).then(function (b) { var o; try { o = JSON.parse(tdec.decode(unb64(b.content.replace(/\s/g, '')))); } catch (x) { return; } nc[e.path] = { sha: e.sha, o: o }; });
+        }).then(function () {
+          var R = {}; COLS.forEach(function (col) { R[col] = {}; });
+          Object.keys(nc).forEach(function (path) { var m = /^([a-z]+)\/(.+)\.json$/.exec(path), o = clone(nc[path].o); o.id = m[2]; R[m[1]][m[2]] = o; });
+          vcache = nc; vtree = cm.tree.sha; return R;
+        });
+      });
+    });
   }
+  // Maakt de eerste commit in een lege repo (de Git-API werkt pas als er iets in staat).
+  function dInit(c) {
+    var readme = '# Cockpit-gegevens\n\nHoofdbron van de cockpit. Eén JSON-bestand per item:\n\n- `clients/` klanten\n- `people/` teamleden\n- `todos/` to do\'s\n- `days/` agenda en dagoverzicht per dag\n- `deals/` salestrajecten\n- `areas/` beheerdomeinen\n\nDe bestandsnaam is het id. Hou deze repo privé.\n';
+    return gh(c, '/contents/README.md', { method: 'PUT', body: { message: 'Cockpit: gegevensrepo aangemaakt', content: utf8b64(readme), branch: c.branch } })
+      .then(function () { return dHead(c); }).then(function (sha) { return gh(c, '/git/commits/' + sha).then(function (cm) { vtree = cm.tree.sha; return sha; }); });
+  }
+  // Schrijft de gegeven items (col/id) als één commit bovenop head. Fout 422 = iemand anders was sneller.
+  function dWrite(c, head, keys, data) {
+    var tree = [];
+    keys.forEach(function (k) {
+      var a = k.split('/'), o = data[a[0]] && data[a[0]][a[1]], path = pathOf(k);
+      if (o) { var x = clone(o); delete x.id; tree.push({ path: path, mode: '100644', type: 'blob', content: fileText(x) }); }
+      else if (vcache[path]) tree.push({ path: path, mode: '100644', type: 'blob', sha: null });
+    });
+    if (!tree.length) return Promise.resolve(head);
+    var msg = keys.length === 1 ? 'Cockpit: ' + keys[0] : 'Cockpit: ' + keys.length + ' items';
+    return gh(c, '/git/trees', { method: 'POST', body: { base_tree: vtree, tree: tree } })
+      .then(function (t) { return gh(c, '/git/commits', { method: 'POST', body: { message: msg, tree: t.sha, parents: [head] } }).then(function (cm) { return [cm, t]; }); })
+      .then(function (x) { return gh(c, '/git/refs/heads/' + c.branch, { method: 'PATCH', body: { sha: x[0].sha, force: false } }).then(function () {
+        vtree = x[1].sha;
+        keys.forEach(function (k) { var a = k.split('/'), o = data[a[0]] && data[a[0]][a[1]], path = pathOf(k); if (o) { var y = clone(o); delete y.id; vcache[path] = { sha: '', o: y }; } else delete vcache[path]; });
+        return x[0].sha;
+      }); });
+  }
+  function allKeys(data) { var ks = []; COLS.forEach(function (col) { Object.keys(data[col] || {}).forEach(function (id) { ks.push(col + '/' + id); }); }); return ks; }
   function plain() { var o = {}; COLS.forEach(function (c) { o[c] = S[c]; }); return o; }
   function setStatus(s) { vstatus = s; var e = document.getElementById('eyebrow'); if (e) e.textContent = 'Cockpit · ' + longDate(today()) + (s ? ' · ' + s : ''); }
   function vaultSoon() { setStatus('bewaren…'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
   function vaultSave() {
     if (!V) return; if (vsaving) { vagain = true; return; }
-    clearTimeout(vtimer); vsaving = true; var sent = vdirty; vdirty = {};
-    ghHead(V.cfg).then(function (remote) {
+    clearTimeout(vtimer); vsaving = true; var sent = vdirty; vdirty = {}; var c = dcfg(V.cfg);
+    dHead(c).then(function (remote) {
       if (remote && remote !== vhead) {
-        // Een ander toestel heeft intussen bewaard: neem die versie en leg er alleen je eigen wijzigingen op.
-        return ghRead(V.cfg, V.key, remote).then(function (R) {
-          COLS.forEach(function (c) { R[c] = R[c] || {}; });
-          Object.keys(sent).concat(Object.keys(vdirty)).forEach(function (p) { var a = p.split('/'); if (S[a[0]][a[1]]) R[a[0]][a[1]] = S[a[0]][a[1]]; else delete R[a[0]][a[1]]; });
+        // Een ander toestel (of Claude) heeft intussen bewaard: neem die versie en leg er alleen je eigen wijzigingen op.
+        var mine = {}; Object.keys(sent).concat(Object.keys(vdirty)).forEach(function (p) { var a = p.split('/'); mine[p] = S[a[0]][a[1]] ? clone(S[a[0]][a[1]]) : null; });
+        return dRead(c, remote).then(function (R) {
+          Object.keys(mine).forEach(function (p) { var a = p.split('/'); if (mine[p]) R[a[0]][a[1]] = mine[p]; else delete R[a[0]][a[1]]; });
           load(R); softRender(); return remote;
         });
       }
-      return remote;
-    }).then(function (remote) { return ghWrite(V.cfg, V.key, plain(), !!remote); })
+      return remote || dInit(c);
+    }).then(function (head) { return dWrite(c, head, Object.keys(sent), S); })
       .then(function (sha) { vhead = sha; vsaving = false; if (vagain || Object.keys(vdirty).length) { vagain = false; vaultSoon(); } else setStatus('bewaard'); })
-      .catch(function (e) { vsaving = false; Object.keys(sent).forEach(function (k) { vdirty[k] = 1; }); setStatus('niet bewaard'); toast(e.status === 401 ? 'GitHub-token is verlopen of ongeldig: vervang het via Gegevens' : 'Bewaren lukte niet (' + (e.status || 'geen verbinding') + '). Ik probeer opnieuw.'); clearTimeout(vtimer); if (e.status !== 401) vtimer = setTimeout(vaultSave, 20000); });
+      .catch(function (e) {
+        vsaving = false; Object.keys(sent).forEach(function (k) { vdirty[k] = 1; }); clearTimeout(vtimer);
+        if (e.status === 422) { vhead = null; vtimer = setTimeout(vaultSave, 500); return; }
+        setStatus('niet bewaard'); toast(e.status === 401 ? 'GitHub-token is verlopen of ongeldig: vervang het via Gegevens' : 'Bewaren lukte niet (' + (e.status || 'geen verbinding') + '). Ik probeer opnieuw.');
+        if (e.status !== 401) vtimer = setTimeout(vaultSave, 20000);
+      });
   }
   function vaultCheck() {
     if (!V || vsaving || Object.keys(vdirty).length || isEditing()) return;
-    ghHead(V.cfg).then(function (remote) { if (remote && remote !== vhead && !Object.keys(vdirty).length) return ghRead(V.cfg, V.key, remote).then(function (R) { if (Object.keys(vdirty).length) return; load(R); vhead = remote; softRender(); }); }).catch(function () {});
+    var c = dcfg(V.cfg);
+    dHead(c).then(function (remote) { if (remote && remote !== vhead && !Object.keys(vdirty).length) return dRead(c, remote).then(function (R) { if (Object.keys(vdirty).length) return; load(R); vhead = remote; softRender(); }); }).catch(function () {});
   }
   function vaultHeader() {
     return fetch('vault.enc?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
       .then(function (h) { try { localStorage.setItem(VLS, JSON.stringify(h)); } catch (e) {} return h; }, function () { try { return JSON.parse(localStorage.getItem(VLS)); } catch (e) { return null; } });
   }
+  // Opent de gegevensrepo. Is die nog leeg, dan worden oude versleutelde gegevens (branch 'data') overgezet.
+  function loadData(cfg, key) {
+    var c = dcfg(cfg);
+    return dHead(c).then(function (sha) {
+      if (sha) return dRead(c, sha).then(function (R) { return [sha, R]; });
+      var old = cfg.branch ? ghHead(cfg).catch(function () { return null; }) : Promise.resolve(null);
+      return old.then(function (osha) { return osha ? ghRead(cfg, key, osha).catch(function () { return {}; }) : {}; }).then(function (R) {
+        COLS.forEach(function (col) { R[col] = R[col] || {}; });
+        if (!allKeys(R).length) return [null, R];
+        return dInit(c).then(function (h) { vcache = {}; return dWrite(c, h, allKeys(R), R); }).then(function (h2) { return [h2, R]; });
+      });
+    });
+  }
   function openVault(key, hdr, remember) {
     return unseal(key, hdr).then(function (buf) {
       var cfg = JSON.parse(tdec.decode(buf));
-      return ghHead(cfg).then(function (sha) { return sha ? ghRead(cfg, key, sha).then(function (R) { return [sha, R]; }) : [null, {}]; }).then(function (x) {
+      return loadData(cfg, key).then(function (x) {
         V = { key: key, cfg: cfg, hdr: hdr }; vhead = x[0]; load(x[1]); mode = 'vault'; loadNote = '';
         if (remember) crypto.subtle.exportKey('raw', key).then(function (raw) { try { localStorage.setItem(KLS, b64(raw)); } catch (e) {} });
         setStatus('bewaard'); render();
@@ -638,7 +702,7 @@
   }, true);
   function inp(name, label, type, val, ph, extra) { return '<label class="kv"><span>' + label + '</span><input class="lockin" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '" ' + (extra || '') + '></label>'; }
   function vLock() {
-    return '<form class="lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan versleuteld in GitHub. Alleen je wachtwoord maakt ze leesbaar.</p>' +
+    return '<form class="lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan in je private GitHub-repo. Je wachtwoord ontgrendelt de toegang.</p>' +
       inp('pw', 'Wachtwoord', 'password', '', '', 'autocomplete="current-password" required autofocus') +
       '<label class="chk"><input type="checkbox" name="remember"> Onthoud op dit toestel</label>' +
       '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
@@ -650,8 +714,9 @@
       inp('pw', 'Kies een wachtwoord', 'password', '', 'Minstens 14 tekens, liefst een zin', 'autocomplete="new-password" required minlength="14"') +
       inp('pw2', 'Herhaal het wachtwoord', 'password', '', '', 'autocomplete="new-password" required') +
       inp('token', 'GitHub-token', 'text', '', 'github_pat_…', TOKX + ' required') + pasteBtn +
-      '<p class="small muted">Maak op GitHub een fine-grained token dat alleen deze repo mag gebruiken, met Contents op "Read and write". Het token wordt mee versleuteld.</p>' +
-      '<div class="fiche-top">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo', 'text', g.repo, '', 'required') + '</div>' +
+      '<p class="small muted">Maak op GitHub een fine-grained token dat alleen de repo van de site en je private gegevensrepo mag gebruiken, met Contents op "Read and write". Het token wordt versleuteld bewaard.</p>' +
+      '<div class="fiche-top">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo van de site', 'text', g.repo, '', 'required') + '</div>' +
+      inp('dataRepo', 'Private repo voor je gegevens', 'text', 'cockpit-data', '', 'required') +
       '<label class="kv"><span>Bestaande gegevens (optioneel)</span><textarea class="big" name="data" placeholder="Plak hier de kopie uit Gegevens van je huidige cockpit"></textarea></label>' +
       '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
       '<div><button class="bd-btn" type="submit" data-label="Kluis aanmaken">Kluis aanmaken</button></div>' +
@@ -668,16 +733,19 @@
   }
   // Maakt de kluis aan, of zet ze opnieuw op slot met een nieuw wachtwoord of token.
   function buildVault(pw, cfg, data) {
-    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var salt = crypto.getRandomValues(new Uint8Array(16)), c = dcfg(cfg);
     return gh(cfg, '').then(function (repo) {
-      return deriveKey(pw, salt, ITER).then(function (key) {
-        return ghHead(cfg).then(function (head) { return ghWrite(cfg, key, data, !!head); }).then(function (sha) {
-          return writeHeader(cfg, key, salt, repo.default_branch).then(function (hdr) { V = { key: key, cfg: cfg, hdr: hdr }; vhead = sha; vdirty = {}; try { localStorage.removeItem(KLS); } catch (e) {} });
+      return gh(c, '').then(function () {
+        return deriveKey(pw, salt, ITER).then(function (key) {
+          var put = data && allKeys(data).length ? dHead(c).then(function (h) { return h ? dRead(c, h).then(function () { return h; }) : dInit(c); }).then(function (h) { return dWrite(c, h, allKeys(data), data); }) : Promise.resolve(vhead);
+          return put.then(function (sha) {
+            return writeHeader(cfg, key, salt, repo.default_branch).then(function (hdr) { V = { key: key, cfg: cfg, hdr: hdr }; vhead = sha; vdirty = {}; try { localStorage.removeItem(KLS); } catch (e) {} });
+          });
         });
-      });
+      }, function (e) { if (e.status === 404) e.dataRepo = c.owner + '/' + c.repo; throw e; });
     });
   }
-  function ghErr(e) { return e && e.status === 401 ? 'GitHub weigert het token.' : e && e.status === 404 ? 'Repo niet gevonden, of het token mag er niet aan.' : e && e.status === 403 ? 'Het token heeft geen schrijfrechten op Contents.' : e && e.status ? 'GitHub gaf fout ' + e.status + '.' : 'Dat lukte niet. Controleer je verbinding.'; }
+  function ghErr(e) { if (e && e.dataRepo) return 'Repo ' + e.dataRepo + ' niet gevonden, of het token mag er niet aan.'; return e && e.status === 401 ? 'GitHub weigert het token.' : e && e.status === 404 ? 'Repo niet gevonden, of het token mag er niet aan.' : e && e.status === 403 ? 'Het token heeft geen schrijfrechten op Contents.' : e && e.status ? 'GitHub gaf fout ' + e.status + '.' : 'Dat lukte niet. Controleer je verbinding.'; }
   function lockUI(f, busy, msg) { var m = f.querySelector('.lockmsg'), bt = f.querySelector('button[type=submit]'); if (m) { m.textContent = msg || ''; m.hidden = !msg; } if (bt) { bt.disabled = !!busy; bt.textContent = busy ? 'Bezig…' : bt.dataset.label; } lockMsg = ''; }
   function onLockSubmit(f) {
     var el = f.elements;
@@ -690,9 +758,9 @@
       if (el.pw.value !== el.pw2.value) { lockUI(f, false, 'De twee wachtwoorden zijn niet gelijk.'); return; }
       var data = {}; COLS.forEach(function (c) { data[c] = {}; });
       if (el.data.value.trim()) { try { var j = JSON.parse(el.data.value); COLS.forEach(function (c) { data[c] = j[c] || {}; }); } catch (x) { lockUI(f, false, 'De geplakte gegevens zijn geen geldige kopie.'); return; } }
-      var cfg = { token: el.token.value.trim(), owner: el.owner.value.trim(), repo: el.repo.value.trim(), branch: 'data' };
+      var cfg = { token: el.token.value.trim(), owner: el.owner.value.trim(), repo: el.repo.value.trim(), dataRepo: el.dataRepo.value.trim() || 'cockpit-data' };
       lockUI(f, true);
-      buildVault(el.pw.value, cfg, data).then(function () { load(data); mode = 'vault'; vstatus = 'bewaard'; toast('Kluis aangemaakt'); if (location.hash && location.hash !== '#vandaag') location.hash = '#vandaag'; else render(); }, function (e) { lockUI(f, false, ghErr(e) + (e && !e.status && e.message ? ' (' + e.message + ')' : '')); });
+      buildVault(el.pw.value, cfg, data).then(function () { return loadData(cfg, V.key); }).then(function (x) { vhead = x[0]; load(x[1]); mode = 'vault'; vstatus = 'bewaard'; toast('Kluis aangemaakt'); if (location.hash && location.hash !== '#vandaag') location.hash = '#vandaag'; else render(); }, function (e) { lockUI(f, false, ghErr(e) + (e && !e.status && e.message ? ' (' + e.message + ')' : '')); });
     } else if (f.dataset.form === 'rekey') {
       if (!V) return;
       var npw = el.pw.value, ntok = el.token.value.trim();
@@ -700,12 +768,12 @@
       if (npw && npw.length < 14) { toast('Kies een wachtwoord van minstens 14 tekens'); return; }
       if (npw && npw !== el.pw2.value) { toast('De twee wachtwoorden zijn niet gelijk'); return; }
       var c2 = clone(V.cfg); if (ntok) c2.token = ntok;
-      if (npw) { toast('Bezig…'); buildVault(npw, c2, plain()).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, function (e) { toast(ghErr(e)); }); }
+      if (npw) { toast('Bezig…'); buildVault(npw, c2, null).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, function (e) { toast(ghErr(e)); }); }
       else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; toast('Token vervangen'); render(); }, function (e) { toast(ghErr(e)); }); }
     }
   }
   function vaultPanel() {
-    return '<section class="block"><h2>Kluis</h2><p class="muted">Repo ' + esc(V.cfg.owner + '/' + V.cfg.repo) + ', branch ' + esc(V.cfg.branch) + '. Status: ' + esc(vstatus || 'bewaard') + '.</p>' +
+    return '<section class="block"><h2>Kluis</h2><p class="muted">Gegevens in ' + esc(dcfg(V.cfg).owner + '/' + dcfg(V.cfg).repo) + '. Status: ' + esc(vstatus || 'bewaard') + '.</p>' +
       '<div><button class="bd-btn secondary" data-act="lock">Vergrendel dit toestel</button></div>' +
       '<form class="lock" data-form="rekey" style="margin:8px 0 0"><h3>Wachtwoord of token vervangen</h3>' +
       inp('pw', 'Nieuw wachtwoord', 'password', '', 'Leeg laten om te behouden', 'autocomplete="new-password"') + inp('pw2', 'Herhaal', 'password', '', '', 'autocomplete="new-password"') +

@@ -10,25 +10,33 @@ Persoonlijke projectmanagement-cockpit: de to do's van de dag met een top 3, een
 
 ## Waar staat de data?
 
-**Niet in deze repo.** De code bevat geen klant- of personeelsgegevens.
+**Niet in deze repo.** Deze repo is publiek en bevat geen klant- of personeelsgegevens.
 
-- Als Claude-artifact: in de database van het artifact, alleen leesbaar en schrijfbaar voor de eigenaar.
-- Op GitHub Pages: versleuteld in de repo, zie Kluis hieronder.
+De hoofdbron is de **private repo `cockpit-data`**, leesbaar en gestructureerd, één JSON-bestand per item:
+
+- `clients/<id>.json`: klanten, met werven, doelstellingen, roadmap en stakeholders
+- `people/<id>.json`: teamleden
+- `todos/<id>.json`: to do's
+- `days/<datum>.json`: agenda en dagoverzicht per dag
+- `deals/<id>.json`: salestrajecten
+- `areas/<id>.json`: beheerdomeinen
+
+De bestandsnaam is het id. Elke wijziging in de cockpit wordt een commit met alleen de gewijzigde bestanden, dus de geschiedenis toont wie wat wanneer veranderde. Claude kan in dezelfde repo schrijven, bijvoorbeeld het dagoverzicht; de cockpit voegt zulke wijzigingen samen met die van jou.
+
+Andere plaatsen:
+
+- Als Claude-artifact: in de database van het artifact (oudere kopie, niet meer de hoofdbron).
 - Lokaal of op een eigen server: in `localStorage` van de browser. Zet je een eigen `data.json` naast `index.html`, dan wordt die bij de eerste start geladen. `data.json` staat in `.gitignore`: commit die nooit.
-
-Via het tabblad Gegevens maak je een kopie (JSON) of laad je er een.
 
 ## Kluis: eigen URL met een wachtwoord
 
-Op GitHub Pages werkt de cockpit met een kluis. De gegevens staan versleuteld in deze repo en worden in de browser ontsleuteld met je wachtwoord.
+Op GitHub Pages ontgrendel je de cockpit met een wachtwoord.
 
-- `vault.enc` (op de branch van de site): het zout en het versleutelde GitHub-token.
-- `data.enc` (op de branch `data`): alle gegevens, gecomprimeerd en versleuteld. Elke bewaring vervangt de vorige commit, zodat de geschiedenis niet meegroeit.
+- `vault.enc` (in deze repo): het zout en het versleutelde GitHub-token, plus welke repo de gegevens bevat.
 - Versleuteling: AES-GCM 256, sleutel uit het wachtwoord via PBKDF2-SHA256 met 600.000 rondes. Het wachtwoord wordt nergens bewaard.
+- Het token is een fine-grained token met toegang tot `cockpit` en `cockpit-data`, Contents: Read and write.
 
-Instellen: open de site, kies een wachtwoord, plak een fine-grained GitHub-token dat alleen deze repo mag gebruiken (Contents: Read and write) en plak eventueel een kopie van je gegevens. Daarna volstaat het wachtwoord op elk toestel.
-
-Let op: de versleutelde bestanden zijn publiek te downloaden. De beveiliging is dus precies zo sterk als je wachtwoord. Lekt het, vervang dan het wachtwoord via Gegevens en trek het token in op GitHub. Vergeet je het, dan is er geen herstel.
+Lekt je wachtwoord, vervang het dan via Gegevens en trek het token in op GitHub. Vergeet je het, maak dan een nieuwe kluis met een nieuw token: je gegevens in `cockpit-data` blijven gewoon staan.
 
 ## Lokaal draaien
 
