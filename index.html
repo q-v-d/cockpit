@@ -13,10 +13,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261229d">
+<link rel="stylesheet" href="app.css?v=20261229e">
 <script>try{var T=localStorage.getItem('cockpit-theme'),P=localStorage.getItem('cockpit-pal'),R=document.documentElement;if(T)R.setAttribute('data-theme',T);if(P)R.setAttribute('data-pal',P)}catch(e){}</script>
 </head>
-<body>
+<body class="laden">
 <div class="wrap">
 <header class="hd">
   <div>
@@ -27,7 +27,7 @@
   <button class="setb" id="setb" aria-label="Weergave en gegevens" aria-expanded="false" aria-controls="setp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h8M17.5 8H19M5 16h1.5M11 16h8"/><circle cx="15.2" cy="8" r="2.2"/><circle cx="8.8" cy="16" r="2.2"/></svg></button>
 </header>
 <nav class="sub" id="sub" aria-label="Onderdelen van deze pagina" hidden><span class="ind" aria-hidden="true"></span></nav>
-<main id="main"><p class="empty">Laden…</p></main>
+<main id="main"><div class="laad" role="status"><svg viewBox="6 16 52 32" aria-hidden="true"><path class="l-baan" d="M12 42a20 20 0 0 1 40 0"/><path class="l-boog" pathLength="100" d="M12 42a20 20 0 0 1 40 0"/><path class="l-naald" d="M32 42H19"/><circle cx="32" cy="42" r="3.6"/></svg><span>Laden</span></div></main>
 </div>
 <nav class="tabbar" aria-label="Hoofdmenu"><span class="ind" aria-hidden="true"></span>
   <a href="#vandaag" data-tab="vandaag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19z"/></svg><span>Vandaag</span></a>
@@ -52,6 +52,6 @@
   <a class="lnk" href="#data">Kluis, kopie en opruimen</a>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=20261229d"></script>
+<script src="app.js?v=20261229e"></script>
 </body>
 </html>

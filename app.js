@@ -87,10 +87,10 @@
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { }
     if (raw) { load(raw); render(); return; }
-    render();
+    mode = 'laden'; render();
     // Buiten Claude: probeer een eigen data.json, anders de voorbeelddata uit de repo.
     var tryFile = function (f, next) {
-      fetch(f).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) { load(j); if (f !== 'data.json') loadNote = 'Dit is voorbeelddata. Laad je eigen gegevens via Gegevens.'; render(); }).catch(function () { if (next) next(); });
+      fetch(f).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) { mode = 'lokaal'; load(j); if (f !== 'data.json') loadNote = 'Dit is voorbeelddata. Laad je eigen gegevens via Gegevens.'; render(); }).catch(function () { if (next) next(); else { mode = 'lokaal'; render(); } });
     };
     tryFile('data.json', function () { tryFile('seed.example.json'); });
   }
@@ -120,9 +120,9 @@
     return r;
   }
   var BACK = { klant: ['klanten', 'Klanten'], persoon: ['circle', 'Circle'], deal: ['sales', 'Sales'], domein: ['beheer', 'Beheer'], data: ['vandaag', 'Vandaag'] };
-  var POS = {};
+  var POS = {}, LAAD = main.innerHTML; // het laadscherm staat in index.html
   function render() {
-    var r = route(), y = window.scrollY, html, title, locked = mode === 'lock' || mode === 'setup';
+    var laadt = false, r = route(), y = window.scrollY, html, title, locked = mode === 'lock' || mode === 'setup';
     if (r.v === 'vandaag') { title = 'Vandaag'; html = vVandaag(r.s); }
     else if (r.v === 'klanten') { title = 'Klanten'; html = vKlanten(); }
     else if (r.v === 'klant') { title = (S.clients[r.id] || {}).name || 'Klant'; html = vKlant(r.id, r.s); }
@@ -145,7 +145,11 @@
     subtabs(r, locked);
     var note = loadNote ? '<div class="note">' + esc(loadNote) + '</div>' : '';
     var any = COLS.some(function (c) { return Object.keys(S[c]).length; });
-    if (mode === 'laden' || mode === 'wacht' || (mode === 'db' && !any && !COLS.every(function (c) { return loaded[c]; }))) html = '<p class="empty">Laden…</p>';
+    if (mode === 'laden' || mode === 'wacht' || (mode === 'db' && !any && !COLS.every(function (c) { return loaded[c]; }))) { html = LAAD; laadt = true; }
+    // Van het laadscherm of het slot naar de cockpit: de inhoud komt zacht binnen.
+    var bl = document.body.classList, dicht = bl.contains('laden') || render.slot; bl.toggle('laden', !!laadt);
+    if (dicht && !laadt && !(render.slot && locked)) { bl.remove('binnen'); void main.offsetWidth; bl.add('binnen'); }
+    render.slot = locked;
     main.innerHTML = note + html;
     Array.prototype.forEach.call(main.querySelectorAll('textarea.f'), grow);
     // Terug naar een lijst: waar je gebleven was. Een andere pagina of subtab: bovenaan beginnen.
