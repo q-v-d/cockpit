@@ -3,37 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#071E41">
+<meta name="theme-color" content="#EDF0F3" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#10171E" media="(prefers-color-scheme:dark)">
 <title>Cockpit</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="claude:search" content="Een persoonlijke projectmanagement-cockpit voor een manager bij een bureau. Je ziet je to do's van de dag met een top 3, een fiche per klant met de grote werven (versnellers en blockers), doelstellingen, roadmap en stakeholders, een fiche per teamlid met sterktes, valkuilen, feedback en focuspunten, een overzicht van salestrajecten per fase en een beheerdeel met routines, deadlines en open punten per domein. Sobere pagina met tabbladen, kaarten en bewerkbare lijsten.">
-<link rel="stylesheet" href="bossdata.css">
-<link rel="stylesheet" href="app.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=20261229">
+<script>try{var T=localStorage.getItem('cockpit-theme'),P=localStorage.getItem('cockpit-pal'),R=document.documentElement;if(T)R.setAttribute('data-theme',T);if(P)R.setAttribute('data-pal',P)}catch(e){}</script>
 </head>
 <body>
-<header class="bd-band app-band"><div class="bd-band-inner">
-  <img class="bd-logo" src="logo-wit.png" alt="BossData" onerror="this.remove()">
-  <div class="app-head">
-    <div>
-      <div class="bd-eyebrow" id="eyebrow">Cockpit</div>
-      <h1 id="pagetitle">Vandaag</h1>
-    </div>
-    <nav class="app-nav" aria-label="Onderdelen">
-      <a href="#vandaag" data-tab="vandaag">Vandaag</a>
-      <a href="#klanten" data-tab="klanten">Klanten</a>
-      <a href="#circle" data-tab="circle">Circle</a>
-      <a href="#sales" data-tab="sales">Sales</a>
-      <a href="#beheer" data-tab="beheer">Beheer</a>
-      <a href="#data" data-tab="data">Gegevens</a>
-    </nav>
+<div class="wrap">
+<header class="hd">
+  <div>
+    <a class="terug" id="terug" href="#vandaag" hidden><i></i><span></span></a>
+    <h1 id="pagetitle">Vandaag</h1>
+    <p class="asof" id="eyebrow"></p>
   </div>
-</div></header>
-<main class="bd-main bd-wide" id="main">
-  <p class="bd-note">Laden…</p>
-</main>
+  <button class="setb" id="setb" aria-label="Weergave en gegevens" aria-expanded="false" aria-controls="setp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h8M17.5 8H19M5 16h1.5M11 16h8"/><circle cx="15.2" cy="8" r="2.2"/><circle cx="8.8" cy="16" r="2.2"/></svg></button>
+</header>
+<nav class="sub" id="sub" aria-label="Onderdelen van deze pagina" hidden><span class="ind" aria-hidden="true"></span></nav>
+<main id="main"><p class="empty">Laden…</p></main>
+</div>
+<nav class="tabbar" aria-label="Hoofdmenu"><span class="ind" aria-hidden="true"></span>
+  <a href="#vandaag" data-tab="vandaag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19z"/></svg><span>Vandaag</span></a>
+  <a href="#klanten" data-tab="klanten"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11.5" rx="2.5"/><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8M4 13h16"/></svg><span>Klanten</span></a>
+  <a href="#circle" data-tab="circle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5M15.5 6.2a3 3 0 0 1 0 5.6M17 14.3c2 .6 3.2 2.2 3.5 4.7"/></svg><span>Circle</span></a>
+  <a href="#sales" data-tab="sales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5 9.5 12l3.5 3.5L20 8"/><path d="M15 7.5h5.2v5.2"/></svg><span>Sales</span></a>
+  <a href="#beheer" data-tab="beheer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="15.5" rx="2.5"/><path d="M9.5 3.8h5v2.6h-5zM8.8 12.2l1.7 1.7 3.5-3.6M9 17h6"/></svg><span>Beheer</span></a>
+</nav>
+<div class="scrim" id="scrim" hidden></div>
+<div class="setp" id="setp" role="dialog" aria-label="Weergave en gegevens">
+  <div class="grab"></div>
+  <h4>Thema</h4>
+  <div class="keus"><button type="button" data-t="">Automatisch</button><button type="button" data-t="light">Licht (wit)</button><button type="button" data-t="dark">Donker</button></div>
+  <h4>Kleurcombinatie</h4>
+  <div class="keus">
+    <button type="button" data-c=""><span class="sw"><i style="background:#2f64a6"></i><i style="background:#3ba7d9"></i><i style="background:#d39e20"></i><i style="background:#714dbb"></i><i style="background:#0b8f6f"></i></span>Oceaan</button>
+    <button type="button" data-c="warm"><span class="sw"><i style="background:#972c1f"></i><i style="background:#c57000"></i><i style="background:#d2b145"></i><i style="background:#8039af"></i><i style="background:#6da157"></i></span>Warm</button>
+    <button type="button" data-c="pastel"><span class="sw"><i style="background:#4a74c3"></i><i style="background:#51bee5"></i><i style="background:#d2b25d"></i><i style="background:#947ac9"></i><i style="background:#3da07c"></i></span>Pastel</button>
+    <button type="button" data-c="contrast"><span class="sw"><i style="background:#0267ac"></i><i style="background:#4ab0df"></i><i style="background:#e5a235"></i><i style="background:#cd6ba5"></i><i style="background:#16996f"></i></span>Contrast</button>
+  </div>
+  <h4>Gegevens</h4>
+  <a class="lnk" href="#data">Kluis, kopie en opruimen</a>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js"></script>
+<script src="app.js?v=20261229"></script>
 </body>
 </html>
