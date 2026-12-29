@@ -564,6 +564,35 @@
     var b = t.dataset.bind.split('|'), o = own(b[0], b[1]); if (!o) return;
     setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistSoon(b[0], b[1]);
   });
+  // Afvinken: het vinkje tekent zich, de tekst wordt doorstreept en de rij schuift dicht. Pas daarna tekenen we de pagina opnieuw.
+  // De gegevens zijn dan al bewaard. Snel na elkaar afvinken kan: we wachten tot de laatste rij dicht is.
+  var bezig = 0, weg = [];
+  function vink(ck) {
+    var el = ck.closest('.todo,.row,.werf');
+    if (!el || !el.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) { render(); return; }
+    if (el.stopVink) { el.stopVink(); return; }
+    var on = ck.checked, an = null, klaarNu = false;
+    el.classList.add(on ? 'gaat' : 'terugzet'); bezig++;
+    var t1 = setTimeout(function () {
+      var c = getComputedStyle(el), nul = { height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, borderTopWidth: 0 };
+      el.style.overflow = 'hidden';
+      an = el.animate([{ height: el.offsetHeight + 'px', opacity: 1, paddingTop: c.paddingTop, paddingBottom: c.paddingBottom, marginTop: c.marginTop, borderTopWidth: c.borderTopWidth }, nul], { duration: 340, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+    }, on ? 520 : 160);
+    var t2 = setTimeout(function () { if (klaarNu) return; klaarNu = true; if (el.isConnected) weg.push([ck.dataset.check, on]); slot(); }, (on ? 520 : 160) + 350);
+    // Je bedenkt je terwijl de rij nog weggaat: alles terug zoals het was.
+    el.stopVink = function () { if (klaarNu) return; klaarNu = true; clearTimeout(t1); clearTimeout(t2); if (an) an.cancel(); el.style.overflow = ''; el.classList.remove('gaat', 'terugzet'); el.stopVink = null; slot(); };
+  }
+  function slot() {
+    if (--bezig > 0) return;
+    var l = weg; weg = []; if (!l.length) return;
+    if (isEditing()) { pendingRender = true; return; }
+    render();
+    l.forEach(function (x) {
+      var b = x[0].split('|'), ck = main.querySelector('.ck[data-check="' + CSS.escape(x[0]) + '"]'), el = ck && ck.closest('.todo,.row,.werf');
+      if (el && el.offsetWidth) el.classList.add('nieuw');
+      var k = x[1] && main.querySelector('.klr[data-uit="' + (b[0] === 'todos' ? 'todo' : b[2].split('.')[0]) + '"]'); if (k) k.classList.add('tik');
+    });
+  }
   // Tekstvelden in een ingeklapt stuk hebben nog geen hoogte: meet ze bij het openen.
   main.addEventListener('toggle', function (e) { var d = e.target; if (d.dataset.uit) uit[d.dataset.uit] = d.open; if (d.open) Array.prototype.forEach.call(d.querySelectorAll('textarea.f'), grow); }, true);
   // Een leeg tweede veld van een rij verschijnt pas als je in de rij staat; meet het dan opnieuw op.
@@ -574,7 +603,7 @@
     if (t.type === 'date' && t.closest('.dt')) t.closest('.dt').firstElementChild.textContent = dateText(t.value);
     if (t.dataset.tf) { tf[t.dataset.tf] = t.value; focusAfter = '[data-tf=' + t.dataset.tf + ']'; pendingRender = false; setTimeout(render, 0); return; }
     if (t.dataset.bind) { b = t.dataset.bind.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistNow(b[0], b[1]); if (t.tagName === 'SELECT' || t.type === 'date') { pendingRender = false; setTimeout(render, 0); } return; }
-    if (t.dataset.check) { b = t.dataset.check.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.checked); if (b[0] === 'todos') o.doneAt = t.checked ? today() : ''; touch(b[0], o); persistNow(b[0], b[1]); render(); return; }
+    if (t.dataset.check) { b = t.dataset.check.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.checked); if (b[0] === 'todos') o.doneAt = t.checked ? today() : ''; touch(b[0], o); persistNow(b[0], b[1]); vink(t); return; }
     if (t.dataset.team) { b = t.dataset.team.split('|'); o = own('clients', b[0]); if (!o) return; o.team = (o.team || []).filter(function (x) { return x !== b[1]; }); if (t.checked) o.team.push(b[1]); touch('clients', o); persistNow('clients', b[0]); }
   });
   main.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && e.target.tagName === 'TEXTAREA' && e.target.classList.contains('f') && !e.target.classList.contains('multi') && !/notes$/.test(e.target.dataset.bind || '')) { e.preventDefault(); e.target.blur(); } });
@@ -589,7 +618,7 @@
     if (a === 'tfwis') { tf.client = tf.person = ''; render(); }
     else if (a === 'filter') { filter = t.dataset.k; render(); }
     else if (a === 'more') { opened[t.dataset.k] = 1; render(); }
-    else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); render(); } }
+    else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); var mc = t.closest('.mail').querySelector('.ck'); mc.checked = true; t.disabled = true; vink(mc); } }
     else if (a === 'lock') { try { localStorage.removeItem(KLS); } catch (er) {} location.reload(); }
     else if (a === 'demo') { startLocal(); }
     else if (a === 'top') { o = own('todos', t.dataset.id); if (o) { o.top = !o.top; persistNow('todos', o.id); render(); } }
