@@ -150,6 +150,18 @@ input[type=number].f{-moz-appearance:textfield;appearance:textfield}input[type=n
 .tgl{position:relative;cursor:pointer}.tgl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}.tgl span{display:flex;align-items:center;height:36px;padding:0 14px;border-radius:999px;background:var(--bg);font-size:.86rem;font-weight:600}.tgl input:checked+span{background:var(--ink);color:var(--panel)}.tgl input:focus-visible+span{outline:2px solid var(--link);outline-offset:1px}
 :root[data-theme="light"] :is(.quick input[type=text],.lockin,.opts .dt,.kies,.tgl input:not(:checked)+span,.big){background-color:#E3E8EC}
 
+/* afvinken: vinkje, ring en doorstreping; het dichtschuiven zit in vink() in app.js */
+.ck{transition:background-color .2s,border-color .2s}
+.gaat .ck{animation:vink-pop .45s cubic-bezier(.3,1.4,.5,1),vink-ring .6s ease-out}.gaat .ck::after{animation:vink-teken .28s .08s ease-out both}
+.gaat :is(.t-title,.c-main>.f,.werf-t){color:var(--muted);text-decoration:line-through;transition:color .35s;animation:vink-streep .35s .12s ease-out both}
+.nieuw{animation:vink-nieuw .9s ease-out}.klr.tik>summary{animation:vink-tik .9s ease-out}
+@keyframes vink-pop{0%{transform:scale(.8)}55%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes vink-ring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--up) 50%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+@keyframes vink-teken{0%{clip-path:inset(100% 0 0 0);opacity:0}100%{clip-path:inset(-2px);opacity:1}}
+@keyframes vink-streep{0%{text-decoration-color:transparent}100%{text-decoration-color:currentColor}}
+@keyframes vink-nieuw{0%{background-color:color-mix(in srgb,var(--up) 16%,transparent);opacity:.3}35%{opacity:1}100%{background-color:transparent}}
+@keyframes vink-tik{0%{color:var(--up);background-color:color-mix(in srgb,var(--up) 14%,transparent)}100%{background-color:transparent}}
+
 /* afgevinkte zaken, ingeklapt */
 .klr>summary{color:var(--muted);font-weight:600}.group>.klr:only-child>summary{min-height:48px}.blk.los{margin-top:12px}
 .klr .werf+.werf{margin-top:0}.klr .werf{border-radius:0}.klr .t-title,.klr .c-main>.f{color:var(--muted)}
