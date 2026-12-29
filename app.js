@@ -64,7 +64,7 @@
   function touch(col, o) { if (col !== 'todos' && col !== 'days') o.updated = today(); }
 
   function startDb() {
-    mode = 'db';
+    mode = 'db'; begin(COLS.length, main);
     var timer = setTimeout(function () { loadNote = 'De gegevens zijn nog niet bereikbaar. Wat je ziet kan onvolledig of verouderd zijn.'; render(); }, 10000);
     COLS.forEach(function (col) {
       db.collection(col).onSnapshot(function (snap) {
@@ -72,7 +72,7 @@
         snap.docs.forEach(function (d) { var v = clone(d.data() || {}); v.id = d.id; m[d.id] = v; });
         Object.keys(dirty).forEach(function (p) { var a = p.split('/'); if (a[0] === col && S[col][a[1]]) m[a[1]] = S[col][a[1]]; });
         S[col] = m;
-        if (!snap.metadata || !snap.metadata.fromCache) loaded[col] = 1;
+        if (!snap.metadata || !snap.metadata.fromCache) { if (!loaded[col]) stap(); loaded[col] = 1; }
         if (COLS.every(function (c) { return loaded[c]; })) { clearTimeout(timer); loadNote = ''; }
         softRender();
       }, function (e) {
@@ -87,7 +87,7 @@
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { }
     if (raw) { load(raw); render(); return; }
-    mode = 'laden'; render();
+    if (!gang) begin(2, main); gang.tot = 2; mode = 'laden'; render();
     // Buiten Claude: probeer een eigen data.json, anders de voorbeelddata uit de repo.
     var tryFile = function (f, next) {
       fetch(f).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) { mode = 'lokaal'; load(j); if (f !== 'data.json') loadNote = 'Dit is voorbeelddata. Laad je eigen gegevens via Gegevens.'; render(); }).catch(function () { if (next) next(); else { mode = 'lokaal'; render(); } });
@@ -123,6 +123,17 @@
   var POS = {}, LAAD = main.innerHTML; // het laadscherm staat in index.html
   // Hetzelfde metertje in het klein, voor in een knop of naast de datum.
   var METER = '<span class="meter" title="Bezig">' + main.querySelector('.laad svg').outerHTML + '<span>';
+  // Het metertje toont echte voortgang: elk antwoord van GitHub en elke andere stap telt mee (stap()).
+  // --p gaat van 0 tot 1, --d is hoelang de naald over een sprong doet. gang.na: stappen die na het lezen nog komen.
+  var gang = null, LN = 'cockpit-aantal';
+  function zetP(el, p, d) { el.style.setProperty('--d', d || '.2s'); el.style.setProperty('--p', p); }
+  function begin(tot, el, van, na) { gang = { n: 0, tot: tot, el: el, van: van || 0, p: van || 0, na: na || 0 }; if (!van) zetP(el, 0, '0s'); }
+  function toon() { var g = gang; g.p = Math.max(g.p, g.van + (1 - g.van) * Math.min(1, g.n / g.tot)); zetP(g.el, g.p); }
+  function stap() { if (gang) { gang.n++; toon(); } }
+  // Naald tot het einde, en pas dan verder.
+  function vol() { if (gang) zetP(gang.el, 1); gang = null; return new Promise(function (ok) { setTimeout(ok, 220); }); }
+  // Hoeveel bestanden er vorige keer waren: een goede schatting tot we het echte aantal kennen.
+  function schat() { try { return +localStorage.getItem(LN) || 150; } catch (e) { return 150; } }
   function meter(tekst) { return METER.replace('Bezig', tekst) + tekst + '</span></span>'; }
   function render() {
     var laadt = false, r = route(), y = window.scrollY, html, title, locked = mode === 'lock' || mode === 'setup';
@@ -162,7 +173,8 @@
     render.last = now; render.fiche = !!r.id;
     if (focusAfter) { var e = main.querySelector(focusAfter); if (e) e.focus(); focusAfter = null; }
   }
-  function eyebrow() { document.getElementById('eyebrow').innerHTML = '<b>' + esc(longDate(today()).replace(/ \d{4}$/, '')) + '</b>' + (mode === 'vault' && vstatus ? (vstatus === 'bewaren' ? meter('Bewaren') : '<span>' + esc(vstatus) + '</span>') : ''); }
+  // Enkel hertekenen als er iets verandert, anders springt het metertje.
+  function eyebrow() { var e = document.getElementById('eyebrow'), x = '<b>' + esc(longDate(today()).replace(/ \d{4}$/, '')) + '</b>' + (mode === 'vault' && vstatus ? (vstatus === 'bewaren' ? meter('Bewaren') : '<span>' + esc(vstatus) + '</span>') : ''); if (eyebrow.x !== x) { eyebrow.x = x; e.innerHTML = x; } }
   function subtabs(r, locked) {
     var s = document.getElementById('sub'), L = locked ? null : SUBS[r.v]; s.hidden = !L; if (!L) { s.dataset.g = ''; return; }
     var same = s.dataset.g === r.base; s.dataset.g = r.base;
@@ -665,7 +677,7 @@
   function deriveKey(pw, salt, iter) {
     return crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']).then(function (k) {
       return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-    });
+    }).then(function (key) { stap(); return key; });
   }
   function seal(key, bytes) { var iv = crypto.getRandomValues(new Uint8Array(12)); return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, bytes).then(function (ct) { return { iv: b64(iv), ct: b64(ct) }; }); }
   function unseal(key, o) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, key, unb64(o.ct)); }
@@ -676,7 +688,7 @@
   function gh(cfg, path, opt) {
     opt = opt || {};
     return fetch('https://api.github.com/repos/' + cfg.owner + '/' + cfg.repo + path, { method: opt.method || 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + cfg.token, Accept: opt.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, body: opt.body ? JSON.stringify(opt.body) : undefined })
-      .then(function (r) { if (!r.ok) { var e = new Error('GitHub ' + r.status); e.status = r.status; throw e; } return opt.raw ? r.text() : (r.status === 204 ? null : r.json()); });
+      .then(function (r) { if (!r.ok) { stap(); var e = new Error('GitHub ' + r.status); e.status = r.status; throw e; } return opt.raw ? r.text() : (r.status === 204 ? null : r.json()); }).then(function (x) { stap(); return x; });
   }
   function ghHead(cfg) { return gh(cfg, '/git/ref/heads/' + cfg.branch).then(function (r) { return r.object.sha; }, function (e) { if (e.status === 404) return null; throw e; }); }
   function ghRead(cfg, key, sha) { return gh(cfg, '/contents/data.enc?ref=' + sha, { raw: 1 }).then(function (t) { return unpackData(key, t); }); }
@@ -694,7 +706,9 @@
     return gh(c, '/git/commits/' + sha).then(function (cm) {
       return gh(c, '/git/trees/' + cm.tree.sha + '?recursive=1').then(function (t) {
         var want = (t.tree || []).filter(function (e) { var m = /^([a-z]+)\/([A-Za-z0-9._-]+)\.json$/.exec(e.path); return e.type === 'blob' && m && COLS.indexOf(m[1]) >= 0; });
-        var nc = {};
+        var nc = {}, nieuw = want.filter(function (e) { return !(vcache[e.path] && vcache[e.path].sha === e.sha); }).length;
+        if (gang) { gang.tot = gang.n + nieuw + gang.na; toon(); }
+        try { localStorage.setItem(LN, want.length); } catch (e) {}
         return pool(want, 8, function (e) {
           if (vcache[e.path] && vcache[e.path].sha === e.sha) { nc[e.path] = vcache[e.path]; return Promise.resolve(); }
           return gh(c, '/git/blobs/' + e.sha).then(function (b) { var o; try { o = JSON.parse(tdec.decode(unb64(b.content.replace(/\s/g, '')))); } catch (x) { return; } nc[e.path] = { sha: e.sha, o: o }; });
@@ -733,10 +747,14 @@
   function allKeys(data) { var ks = []; COLS.forEach(function (col) { Object.keys(data[col] || {}).forEach(function (id) { ks.push(col + '/' + id); }); }); return ks; }
   function plain() { var o = {}; COLS.forEach(function (c) { o[c] = S[c]; }); return o; }
   function setStatus(s) { if (s === vstatus) return; vstatus = s; eyebrow(); }
-  function vaultSoon() { setStatus('bewaren'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
+  function vaultSoon() {
+    // De eerste helft is de wachttijd van vier seconden voor we bewaren, de tweede helft het bewaren zelf.
+    var e = document.getElementById('eyebrow'); gang = null; zetP(e, 0, '0s'); setStatus('bewaren'); void e.offsetWidth; zetP(e, .5, '4s');
+    clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000);
+  }
   function vaultSave() {
     if (!V) return; if (vsaving) { vagain = true; return; }
-    clearTimeout(vtimer); vsaving = true; var sent = vdirty; vdirty = {}; var c = dcfg(V.cfg);
+    clearTimeout(vtimer); vsaving = true; begin(4, document.getElementById('eyebrow'), .5, 3); var sent = vdirty; vdirty = {}; var c = dcfg(V.cfg);
     dHead(c).then(function (remote) {
       if (remote && remote !== vhead) {
         // Een ander toestel (of Claude) heeft intussen bewaard: neem die versie en leg er alleen je eigen wijzigingen op.
@@ -748,7 +766,7 @@
       }
       return remote || dInit(c);
     }).then(function (head) { return dWrite(c, head, Object.keys(sent), S); })
-      .then(function (sha) { vhead = sha; vsaving = false; if (vagain || Object.keys(vdirty).length) { vagain = false; vaultSoon(); } else setStatus('bewaard'); })
+      .then(function (sha) { vhead = sha; vsaving = false; if (vagain || Object.keys(vdirty).length) { vagain = false; vaultSoon(); } else vol().then(function () { if (!vsaving && !Object.keys(vdirty).length) setStatus('bewaard'); }); })
       .catch(function (e) {
         vsaving = false; Object.keys(sent).forEach(function (k) { vdirty[k] = 1; }); clearTimeout(vtimer);
         if (e.status === 422) { vhead = null; vtimer = setTimeout(vaultSave, 500); return; }
@@ -784,12 +802,14 @@
       return loadData(cfg, key).then(function (x) {
         V = { key: key, cfg: cfg, hdr: hdr }; vhead = x[0]; load(x[1]); mode = 'vault'; loadNote = '';
         if (remember) crypto.subtle.exportKey('raw', key).then(function (raw) { try { localStorage.setItem(KLS, b64(raw)); } catch (e) {} });
-        setStatus('bewaard'); render();
+        setStatus('bewaard'); return vol().then(render);
       });
     });
   }
   function startVault() {
+    begin(4 + schat(), main);
     vaultHeader().then(function (hdr) {
+      stap();
       if (!hdr || !hdr.ct) { if (/\.github\.io$/.test(location.hostname) || /[?&]kluis/.test(location.search)) { mode = 'setup'; render(); } else startLocal(); return; }
       V = null; mode = 'lock'; lockHdr = hdr;
       var k = null; try { k = localStorage.getItem(KLS); } catch (e) {}
@@ -859,7 +879,7 @@
   function onLockSubmit(f) {
     var el = f.elements;
     if (f.dataset.form === 'unlock') {
-      var pw = el.pw.value, rem = el.remember.checked; lockUI(f, true);
+      var pw = el.pw.value, rem = el.remember.checked; begin(4 + schat(), f); lockUI(f, true);
       deriveKey(pw, unb64(lockHdr.salt), lockHdr.iter || ITER).then(function (key) { return openVault(key, lockHdr, rem); })
         .catch(function (e) { lockUI(f, false, e && e.status ? ghErr(e) : 'Dat wachtwoord klopt niet.'); });
     } else if (f.dataset.form === 'setup') {
@@ -868,7 +888,7 @@
       var data = {}; COLS.forEach(function (c) { data[c] = {}; });
       if (el.data.value.trim()) { try { var j = JSON.parse(el.data.value); COLS.forEach(function (c) { data[c] = j[c] || {}; }); } catch (x) { lockUI(f, false, 'De geplakte gegevens zijn geen geldige kopie.'); return; } }
       var cfg = { token: el.token.value.trim(), owner: el.owner.value.trim(), repo: el.repo.value.trim(), dataRepo: el.dataRepo.value.trim() || 'cockpit-data' };
-      lockUI(f, true);
+      begin(8 + schat(), f); lockUI(f, true);
       buildVault(el.pw.value, cfg, data).then(function () { return loadData(cfg, V.key); }).then(function (x) { vhead = x[0]; load(x[1]); mode = 'vault'; vstatus = 'bewaard'; toast('Kluis aangemaakt'); if (location.hash && location.hash !== '#vandaag') location.hash = '#vandaag'; else render(); }, function (e) { lockUI(f, false, ghErr(e) + (e && !e.status && e.message ? ' (' + e.message + ')' : '')); });
     } else if (f.dataset.form === 'rekey') {
       if (!V) return;
@@ -877,9 +897,9 @@
       if (npw && npw.length < 14) { toast('Kies een wachtwoord van minstens 14 tekens'); return; }
       if (npw && npw !== el.pw2.value) { toast('De twee wachtwoorden zijn niet gelijk'); return; }
       var c2 = clone(V.cfg); if (ntok) c2.token = ntok;
-      lockUI(f, true); var mis = function (e) { lockUI(f, false); toast(ghErr(e)); };
-      if (npw) { buildVault(npw, c2, null).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, mis); }
-      else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; toast('Token vervangen'); render(); }, mis); }
+      begin(npw ? 5 : 3, f); lockUI(f, true); var mis = function (e) { lockUI(f, false); toast(ghErr(e)); };
+      if (npw) { buildVault(npw, c2, null).then(vol).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, mis); }
+      else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; return vol(); }).then(function () { toast('Token vervangen'); render(); }, mis); }
     }
   }
   function vaultPanel() {
