@@ -5,7 +5,6 @@ Persoonlijke projectmanagement-cockpit: de to do's van de dag met een top 3, een
 ## Opbouw
 
 - `index.html`, `app.css`, `app.js`: de hele app, zonder build-stap of afhankelijkheden.
-- `bossdata.css`, `logo-wit.png`: de BossData-huisstijlkit.
 - `seed.example.json`: verzonnen voorbeelddata, zodat je ziet hoe de structuur eruitziet.
 
 ## Waar staat de data?
@@ -46,9 +45,14 @@ python3 -m http.server 8000
 
 en open `http://localhost:8000`.
 
-## Huisstijl
+## Opmaak
 
-De app gebruikt de BossData-kit (`bossdata.css`, `logo-wit.png`). In `bossdata.css` zit het lettertype Causten ingebed; dat valt onder licentie, hou daar rekening mee als je de repo of de site publiek maakt. Zonder kit valt de app terug op systeemlettertypes en dezelfde kleuren.
+Zelfde stijl als het persoonlijke financiële dashboard: lettertype Schibsted Grotesk (Google Fonts), witte kaarten op een grijze achtergrond, een menu als pil (op gsm onderaan, op een breed scherm bovenaan) en subtabs per pagina.
+
+- Kleuren staan bovenaan `app.css`, telkens drie keer: licht, donker via het toestel en donker via de knop.
+- De knop rechtsboven opent thema, kleurcombinatie en de gegevenspagina. Je keuze wordt per toestel onthouden.
+- Subtabs staan in `SUBS` in `app.js`; hun adres is `#pagina/subtab`, bijvoorbeeld `#vandaag/mails`.
+- Pas je `app.css` of `app.js` aan, verhoog dan `?v=` in `index.html`, zodat browsers de nieuwe versie laden.
 
 ## Datamodel
 

@@ -11,7 +11,7 @@
   var db = null, mode = 'laden', loaded = {}, loadNote = '';
   var LS = 'cockpit-v1';
   var main = document.getElementById('main');
-  var filter = 'alle', sfilter = 'open', showDone = false, pendingRender = false, focusAfter = null;
+  var filter = 'alle', pendingRender = false, focusAfter = null;
 
   var STATUS = {
     groen: { w: 'Op koers', c: 'good' },
@@ -101,128 +101,199 @@
   function softRender() { if (isEditing()) { pendingRender = true; return; } render(); }
   document.addEventListener('focusout', function () { setTimeout(function () { if (pendingRender && !isEditing()) { pendingRender = false; render(); } }, 60); });
 
+  // Subtabs per pagina. De eerste staat op de hash zonder toevoeging, de andere op '#pagina/naam'.
+  var SUBS = {
+    vandaag: [['', 'Overzicht'], ['taken', "To do's"], ['mails', 'Mails']],
+    klant: [['', 'Stand'], ['recent', 'Recent'], ['plan', 'Plan'], ['relatie', 'Relatie'], ['taken', "To do's"]],
+    persoon: [['', 'Gesprek'], ['klanten', 'Klanten'], ['recent', 'Recent'], ['groei', 'Groei']],
+    sales: [['', 'Lopend'], ['koelkast', 'Koelkast'], ['gesloten', 'Afgesloten']]
+  };
+  var TABS = ['vandaag', 'klanten', 'circle', 'sales', 'beheer'];
   function route() {
-    var h = (location.hash || '#vandaag').slice(1);
-    if (h.indexOf('klant-') === 0) return { v: 'klant', id: h.slice(6), tab: 'klanten' };
-    if (h.indexOf('persoon-') === 0) return { v: 'persoon', id: h.slice(8), tab: 'circle' };
-    if (h.indexOf('deal-') === 0) return { v: 'deal', id: h.slice(5), tab: 'sales' };
-    if (h.indexOf('domein-') === 0) return { v: 'domein', id: h.slice(7), tab: 'beheer' };
-    if (['vandaag', 'klanten', 'circle', 'sales', 'beheer', 'data'].indexOf(h) < 0) h = 'vandaag';
-    return { v: h, tab: h };
+    var full = (location.hash || '#vandaag').slice(1), cut = full.indexOf('/'), h = cut < 0 ? full : full.slice(0, cut), s = cut < 0 ? '' : full.slice(cut + 1), r;
+    if (h.indexOf('klant-') === 0) r = { v: 'klant', id: h.slice(6), tab: 'klanten' };
+    else if (h.indexOf('persoon-') === 0) r = { v: 'persoon', id: h.slice(8), tab: 'circle' };
+    else if (h.indexOf('deal-') === 0) r = { v: 'deal', id: h.slice(5), tab: 'sales' };
+    else if (h.indexOf('domein-') === 0) r = { v: 'domein', id: h.slice(7), tab: 'beheer' };
+    else { if (TABS.indexOf(h) < 0 && h !== 'data') h = 'vandaag'; r = { v: h, tab: h }; }
+    r.base = h; r.s = (SUBS[r.v] || []).some(function (x) { return x[0] === s; }) ? s : '';
+    return r;
   }
+  var BACK = { klant: ['klanten', 'Klanten'], persoon: ['circle', 'Circle'], deal: ['sales', 'Sales'], domein: ['beheer', 'Beheer'], data: ['vandaag', 'Vandaag'] };
+  var POS = {};
   function render() {
-    var r = route(), y = window.scrollY, html, title;
-    if (r.v === 'vandaag') { title = 'Vandaag'; html = vVandaag(); }
+    var r = route(), y = window.scrollY, html, title, locked = mode === 'lock' || mode === 'setup';
+    if (r.v === 'vandaag') { title = 'Vandaag'; html = vVandaag(r.s); }
     else if (r.v === 'klanten') { title = 'Klanten'; html = vKlanten(); }
-    else if (r.v === 'klant') { title = (S.clients[r.id] || {}).name || 'Klant'; html = vKlant(r.id); }
+    else if (r.v === 'klant') { title = (S.clients[r.id] || {}).name || 'Klant'; html = vKlant(r.id, r.s); }
     else if (r.v === 'circle') { title = 'Circle'; html = vCircle(); }
-    else if (r.v === 'persoon') { title = (S.people[r.id] || {}).name || 'Teamlid'; html = vPersoon(r.id); }
-    else if (r.v === 'sales') { title = 'Sales'; html = vSales(); }
+    else if (r.v === 'persoon') { title = (S.people[r.id] || {}).name || 'Teamlid'; html = vPersoon(r.id, r.s); }
+    else if (r.v === 'sales') { title = 'Sales'; html = vSales(r.s); }
     else if (r.v === 'deal') { title = (S.deals[r.id] || {}).name || 'Traject'; html = vDeal(r.id); }
     else if (r.v === 'beheer') { title = 'Beheer'; html = vBeheer(); }
     else if (r.v === 'domein') { title = (S.areas[r.id] || {}).name || 'Domein'; html = vArea(r.id); }
     else { title = 'Gegevens'; html = vData(); }
-    if (mode === 'lock' || mode === 'setup') { title = 'Cockpit'; html = mode === 'lock' ? vLock() : vSetup(); }
+    if (locked) { title = 'Cockpit'; html = mode === 'lock' ? vLock() : vSetup(); }
     document.getElementById('pagetitle').textContent = title;
-    document.body.classList.toggle('locked', mode === 'lock' || mode === 'setup');
-    document.getElementById('eyebrow').textContent = 'Cockpit · ' + longDate(today()) + (mode === 'vault' && vstatus ? ' · ' + vstatus : '');
-    Array.prototype.forEach.call(document.querySelectorAll('.app-nav a'), function (a) { if (a.dataset.tab === r.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    var note = loadNote ? '<div class="bd-callout">' + esc(loadNote) + '</div>' : '';
+    document.title = title === 'Cockpit' ? title : title + ' · Cockpit';
+    document.body.classList.toggle('locked', locked);
+    eyebrow();
+    var bk = BACK[r.v], be = document.getElementById('terug'); be.hidden = !bk || locked; if (bk) { be.href = '#' + bk[0]; be.lastElementChild.textContent = bk[1]; }
+    var nav = document.querySelector('.tabbar'), ti = TABS.indexOf(r.tab); nav.style.setProperty('--i', Math.max(ti, 0)); nav.classList.toggle('geen', ti < 0);
+    Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { if (a.dataset.tab === r.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    subtabs(r, locked);
+    var note = loadNote ? '<div class="note">' + esc(loadNote) + '</div>' : '';
     var any = COLS.some(function (c) { return Object.keys(S[c]).length; });
-    if (mode === 'laden' || mode === 'wacht' || (mode === 'db' && !any && !COLS.every(function (c) { return loaded[c]; }))) html = '<p class="bd-note">Laden…</p>';
+    if (mode === 'laden' || mode === 'wacht' || (mode === 'db' && !any && !COLS.every(function (c) { return loaded[c]; }))) html = '<p class="empty">Laden…</p>';
     main.innerHTML = note + html;
     Array.prototype.forEach.call(main.querySelectorAll('textarea.f'), grow);
-    if (render.last === location.hash) window.scrollTo(0, y); else window.scrollTo(0, 0);
-    render.last = location.hash;
+    // Terug naar een lijst: waar je gebleven was. Een andere pagina of subtab: bovenaan beginnen.
+    var now = location.hash;
+    if (render.last === now) window.scrollTo(0, y);
+    else { if (render.last != null) POS[render.last] = y; window.scrollTo(0, render.fiche && !r.id ? POS[now] || 0 : 0); }
+    render.last = now; render.fiche = !!r.id;
     if (focusAfter) { var e = main.querySelector(focusAfter); if (e) e.focus(); focusAfter = null; }
   }
-  function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  function eyebrow() { document.getElementById('eyebrow').textContent = longDate(today()) + (mode === 'vault' && vstatus ? ' · ' + vstatus : ''); }
+  function subtabs(r, locked) {
+    var s = document.getElementById('sub'), L = locked ? null : SUBS[r.v]; s.hidden = !L; if (!L) { s.dataset.g = ''; return; }
+    var same = s.dataset.g === r.base; s.dataset.g = r.base;
+    var html = L.map(function (x) { return '<a href="#' + esc(r.base + (x[0] ? '/' + x[0] : '')) + '"' + (x[0] === r.s ? ' aria-current="page"' : '') + '>' + x[1] + '</a>'; }).join('');
+    Array.prototype.forEach.call(s.querySelectorAll('a'), function (a) { a.remove(); }); s.insertAdjacentHTML('beforeend', html);
+    slide(!same);
+  }
+  // Schuivend vlakje achter de gekozen subtab.
+  function slide(now) {
+    var s = document.getElementById('sub'), v = s.querySelector('.ind'), b = s.querySelector('[aria-current]'); if (!b || !b.offsetWidth) return;
+    if (now) v.style.transition = 'none';
+    v.style.width = b.offsetWidth + 'px'; v.style.transform = 'translateX(' + b.offsetLeft + 'px)'; v.style.opacity = 1;
+    if (now) { void v.offsetWidth; v.style.transition = ''; }
+  }
+  window.addEventListener('resize', function () { slide(true); Array.prototype.forEach.call(main.querySelectorAll('textarea.f'), grow); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { slide(true); Array.prototype.forEach.call(main.querySelectorAll('textarea.f'), grow); });
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  function grow(t) { if (!t.offsetWidth) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 
   function pill(st) { var s = STATUS[st] || STATUS.groen; return '<span class="pill ' + s.c + '">' + s.w + '</span>'; }
   function field(col, id, path, val, ph, cls) { return '<textarea class="f ' + (cls || '') + '" rows="1" data-bind="' + esc(col + '|' + id + '|' + path) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || path) + '">' + esc(val) + '</textarea>'; }
+  // Datum als korte tekst; het echte datumveld ligt er onzichtbaar bovenop.
+  function dateText(v) { return v ? shortDate(v) + (Math.abs(daysBetween(today(), v)) > 300 ? '/' + String(v).slice(2, 4) : '') : 'Datum'; }
+  function dateField(attr, val, label, cls) { return '<span class="dt ' + (cls || '') + (val ? '' : ' leeg') + '"><span>' + esc(dateText(val)) + '</span><input type="date" ' + attr + ' value="' + esc(val || '') + '" aria-label="' + esc(label) + '"></span>'; }
+  function bindDate(col, id, path, val, label, cls) { return dateField('data-bind="' + esc(col + '|' + id + '|' + path) + '"', val, label, cls); }
   function openTodos(fn) { return list('todos').filter(function (t) { return !t.done && fn(t); }); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function cols(a, b) { return '<div class="cols"><div class="col">' + a + '</div><div class="col">' + b + '</div></div>'; }
+  // Blok: titel boven een witte kaart. Rijen lopen tot aan de rand (flat).
+  function block(title, sub, body, flat) { return '<section class="blk"><h2>' + title + (sub ? '<span>' + sub + '</span>' : '') + '</h2><div class="' + (flat ? 'group' : 'card') + '">' + body + '</div></section>'; }
+  // Rij die ergens naartoe gaat: naam en tekst links, datum of status rechts.
+  function lineLink(href, name, right, text) { return '<a class="ln" href="' + esc(href) + '"><span class="ln-t"><b>' + esc(name) + '</b>' + (text ? '<span>' + esc(text) + '</span>' : '') + '</span>' + right + '</a>'; }
+  function when(date) { var td = today(); return '<span class="when' + (date < td ? ' late' : date === td ? ' nu' : '') + '">' + esc(date === td ? 'vandaag' : shortDate(date)) + '</span>'; }
+  function initials(n) { return String(n || '?').split(' ').filter(Boolean).map(function (x) { return x[0]; }).filter(function (x, i, a) { return i === 0 || i === a.length - 1; }).join('').toUpperCase(); }
 
   /* ---- to do's ---- */
-  function todoRow(t, i, rank) {
-    var c = S.clients[t.client], p = S.people[t.person], td = today();
-    var late = !t.done && t.date && t.date < td;
-    var chips = '';
-    if (c) chips += '<a class="chip" href="#klant-' + esc(c.id) + '">' + esc(c.name) + '</a>';
-    if (p) chips += '<a class="chip" href="#persoon-' + esc(p.id) + '">' + esc(p.name) + '</a>';
-    var dl = S.deals[t.deal], ar = S.areas[t.area];
-    if (dl) chips += '<a class="chip" href="#deal-' + esc(dl.id) + '">' + esc(dl.name) + '</a>';
-    if (ar) chips += '<a class="chip" href="#domein-' + esc(ar.id) + '">' + esc(ar.name) + '</a>';
-    if (late) chips += '<span class="chip late">' + daysBetween(t.date, td) + ' d over tijd</span>';
-    return '<div class="todo' + (t.done ? ' done' : '') + '">' +
-      (rank ? '<span class="rank">' + rank + '</span>' : '<span></span>') +
-      '<div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start"><input type="checkbox" data-check="todos|' + esc(t.id) + '|done"' + (t.done ? ' checked' : '') + ' aria-label="Afgewerkt">' +
-      '<div><div class="t-title">' + field('todos', t.id, 'title', t.title, 'Wat moet er gebeuren?') + '</div>' +
-      '<div class="meta">' + chips + '<input type="date" class="f" data-bind="todos|' + esc(t.id) + '|date" value="' + esc(t.date || '') + '" aria-label="Datum"></div></div></div>' +
-      '<div class="tools"><button class="ib' + (t.top ? ' on' : '') + '" data-act="top" data-id="' + esc(t.id) + '" title="Top 3" aria-pressed="' + (t.top ? 'true' : 'false') + '">' + (t.top ? '★' : '☆') + '</button>' +
-      '<button class="ib" data-act="deltodo" data-id="' + esc(t.id) + '" title="Verwijderen" aria-label="Verwijderen">×</button></div></div>';
+  function todoRow(t, rank) {
+    var c = S.clients[t.client], p = S.people[t.person], td = today(), dl = S.deals[t.deal], ar = S.areas[t.area];
+    var late = !t.done && t.date && t.date < td, tags = '';
+    if (c) tags += '<a class="tag" href="#klant-' + esc(c.id) + '">' + esc(c.name) + '</a>';
+    if (p) tags += '<a class="tag" href="#persoon-' + esc(p.id) + '">' + esc(p.name) + '</a>';
+    if (dl) tags += '<a class="tag" href="#deal-' + esc(dl.id) + '">' + esc(dl.name) + '</a>';
+    if (ar) tags += '<a class="tag" href="#domein-' + esc(ar.id) + '">' + esc(ar.name) + '</a>';
+    return '<div class="todo' + (t.done ? ' done' : '') + '"><input type="checkbox" class="ck" data-check="todos|' + esc(t.id) + '|done"' + (t.done ? ' checked' : '') + ' aria-label="Afgewerkt">' +
+      '<div class="todo-b"><div class="t-title">' + (rank ? '<span class="rank">' + rank + '</span>' : '') + field('todos', t.id, 'title', t.title, 'Wat moet er gebeuren?') + '</div>' +
+      '<div class="meta">' + bindDate('todos', t.id, 'date', t.date, 'Datum', late ? 'late' : '') + (late ? '<span class="late">' + plural(daysBetween(t.date, td), 'dag', 'dagen') + ' over tijd</span>' : '') + tags + '</div></div>' +
+      '<div class="tools"><button class="ib ster" data-act="top" data-id="' + esc(t.id) + '" title="Top 3" aria-label="Top 3" aria-pressed="' + (t.top ? 'true' : 'false') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/></svg></button>' +
+      '<button class="ib del" data-act="deltodo" data-id="' + esc(t.id) + '" title="Verwijderen" aria-label="Verwijderen">×</button></div></div>';
   }
+  function todoRows(l) { return l.map(function (t) { return todoRow(t); }).join(''); }
   function sortTodos(a, b) { return (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.order || 0) - (b.order || 0) || String(a.id).localeCompare(String(b.id)); }
   function opts(col, sel, empty) { return '<option value="">' + empty + '</option>' + list(col).sort(byName).map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join(''); }
   function quickAdd(client, person, extra) {
-    return '<form class="quick" data-form="todo"><input type="text" name="title" placeholder="Nieuwe to do, enter om toe te voegen" aria-label="Nieuwe to do" autocomplete="off"><button class="bd-btn secondary" type="submit">Toevoegen</button>' +
+    return '<form class="quick" data-form="todo"><input type="text" name="title" placeholder="Nieuwe to do" aria-label="Nieuwe to do" autocomplete="off"><button class="plus" type="submit" aria-label="Toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
       '<div class="opts">' +
-      (extra ? '<input type="hidden" name="client" value=""><input type="hidden" name="person" value="">' : '') + (extra ? '' : client ? '<input type="hidden" name="client" value="' + esc(client) + '">' : '<select class="f" name="client" aria-label="Klant">' + opts('clients', '', 'Geen klant') + '</select>') +
-      (extra ? '' : person ? '<input type="hidden" name="person" value="' + esc(person) + '">' : '<select class="f" name="person" aria-label="Teamlid">' + opts('people', '', 'Geen teamlid') + '</select>') +
-      (extra ? '<input type="hidden" name="' + extra[0] + '" value="' + esc(extra[1]) + '">' : '') +
-      '<input class="f" type="date" name="date" value="' + today() + '" aria-label="Datum">' +
-      '<label><input type="checkbox" name="top"> Top 3</label></div></form>';
+      dateField('name="date"', today(), 'Datum') +
+      '<label class="tgl"><input type="checkbox" name="top"><span>Top 3</span></label>' +
+      (extra ? '<input type="hidden" name="client" value=""><input type="hidden" name="person" value="">' : '') + (extra ? '' : client ? '<input type="hidden" name="client" value="' + esc(client) + '">' : '<select class="kies" name="client" aria-label="Klant">' + opts('clients', '', 'Geen klant') + '</select>') +
+      (extra ? '' : person ? '<input type="hidden" name="person" value="' + esc(person) + '">' : '<select class="kies" name="person" aria-label="Teamlid">' + opts('people', '', 'Geen teamlid') + '</select>') +
+      (extra ? '<input type="hidden" name="' + extra[0] + '" value="' + esc(extra[1]) + '">' : '') + '</div></form>';
   }
+  function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? todoRows(items.sort(sortTodos)) : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra), 1); }
 
-  function vVandaag() {
-    var td = today(), all = list('todos').sort(sortTodos);
-    var due = all.filter(function (t) { return !t.done && (!t.date || t.date <= td); });
-    var top = due.filter(function (t) { return t.top; }), rest = due.filter(function (t) { return !t.top; });
-    var later = all.filter(function (t) { return !t.done && t.date && t.date > td; });
-    var done = all.filter(function (t) { return t.done && t.doneAt === td; });
-    var h = '<div class="cols"><div class="stack">';
-    var d0 = S.days[td] || {}, brief = (d0.brief || []).filter(function (b) { return b.t; }), mails = d0.mails || [];
-    if (brief.length) h += '<section class="panel soft"><div class="block-head"><h2>Vandaag in het kort</h2>' + (d0.mailAt ? '<span class="small muted">mail gelezen tot ' + esc(d0.mailAt) + '</span>' : '') + '</div><ul class="brief">' + brief.map(function (b) { return '<li>' + esc(b.t) + '</li>'; }).join('') + '</ul></section>';
-    h += '<section class="block top3"><div class="block-head"><h2>Top 3 van vandaag</h2>' +
-      (top.length > 3 ? '<span class="small danger">' + top.length + ' gekozen, kies er 3</span>' : '<span class="small muted">De drie dingen die vandaag af moeten</span>') + '</div>' +
-      (top.length ? '<div>' + top.map(function (t, i) { return todoRow(t, i, i + 1); }).join('') + '</div>' : '<p class="empty">Nog geen top 3. Zet een ster bij de taken die vandaag het verschil maken.</p>') + '</section>';
-    if (mails.length) {
-      var mo = mails.filter(function (m) { return !m.done; }).length;
-      h += '<section class="block"><div class="block-head"><h2>Mails om te behandelen</h2><span class="small muted">' + mo + ' open' + (d0.mailAt ? ', stand ' + esc(d0.mailAt) : '') + '</span></div><div>' + mails.map(function (m, i) {
-        return '<div class="todo mail' + (m.done ? ' done' : '') + '"><input type="checkbox" data-check="' + esc('days|' + td + '|mails.' + i + '.done') + '"' + (m.done ? ' checked' : '') + ' aria-label="Behandeld">' +
-          '<div><div class="t-title"><b>' + esc(m.who || '') + '</b>' + (m.t ? ' · ' + esc(m.t) : '') + '</div><div class="small muted">' + esc(m.act || '') + '</div>' +
-          '<div class="meta" style="margin-top:6px">' + (safeUrl(m.url) ? '<a class="chip" href="' + esc(m.url) + '" target="_blank" rel="noopener">Open mail</a>' : '') + (m.done ? '' : '<button class="chip" data-act="mail2todo" data-i="' + i + '">Maak to do</button>') + '</div></div></div>';
-      }).join('') + '</div>' + (d0.mailScope ? '<p class="small muted">' + esc(d0.mailScope) + '</p>' : '') + '</section>';
-    }
-    h += '<section class="block"><div class="block-head"><h2>Ook vandaag</h2><span class="small muted">' + rest.length + ' open</span></div>' +
-      (rest.length ? '<div>' + rest.map(function (t, i) { return todoRow(t, i); }).join('') + '</div>' : '<p class="empty">Niets anders voor vandaag.</p>') + quickAdd() + '</section>';
-    if (done.length) h += '<section class="block"><h3>Afgewerkt vandaag</h3><div>' + done.map(function (t, i) { return todoRow(t, i); }).join('') + '</div></section>';
-    if (later.length) {
-      h += '<section class="block"><h2>Later</h2>'; var cur = '';
-      later.forEach(function (t, i) { if (t.date !== cur) { cur = t.date; h += '<h3 class="muted" style="margin-top:8px">' + esc(longDate(cur)) + '</h3>'; } h += todoRow(t, i); });
-      h += '</section>';
-    }
-    h += '</div><aside class="stack">';
-    // agenda
-    var day = S.days[td], ev = (day && day.events) || [], now = new Date(), hm = pad(now.getHours()) + ':' + pad(now.getMinutes()), nextIdx = -1;
-    ev.forEach(function (e, i) { if (nextIdx < 0 && e.time && e.time >= hm) nextIdx = i; });
-    h += '<section class="panel"><div class="block-head"><h3>Agenda</h3>' + (day && day.updated ? '<span class="small muted">momentopname ' + esc(shortDate(day.updated)) + '</span>' : '') + '</div>' +
-      (ev.length ? '<div class="agenda">' + ev.map(function (e, i) { return '<div' + (i === nextIdx ? ' class="now"' : '') + '><time>' + esc(e.time || '') + '</time><span>' + esc(e.title) + '</span></div>'; }).join('') + '</div>' : '<p class="empty">Geen agenda voor vandaag bewaard. Vraag Claude om je agenda in de cockpit te zetten.</p>') + '</section>';
-    // gesprekken vandaag
-    var talks = list('people').filter(function (p) { return ev.some(function (e) { return matchPerson(p, e.title); }); });
-    if (talks.length) h += '<section class="panel soft"><h3>Gesprekken vandaag</h3>' + talks.map(function (p) { var n = (p.agenda || []).filter(function (a) { return !a.done && a.t; }).length; return '<a class="chip" style="align-self:flex-start" href="#persoon-' + esc(p.id) + '">' + esc(p.name) + ' · ' + n + ' agendapunt' + (n === 1 ? '' : 'en') + '</a>'; }).join('') + '</section>';
-    // radar
-    var hot = list('clients').filter(function (c) { return c.status === 'rood' || c.status === 'oranje'; }).sort(function (a, b) { return (a.status === 'rood' ? 0 : 1) - (b.status === 'rood' ? 0 : 1) || byName(a, b); });
-    h += '<section class="panel"><h3>Radar klanten</h3>' + (hot.length ? hot.map(function (c) { return '<a href="#klant-' + esc(c.id) + '" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="display:flex;justify-content:space-between;gap:8px;font-weight:500">' + esc(c.name) + pill(c.status) + '</span><span class="small muted">' + esc(c.statusNote || '') + '</span></a>'; }).join('') : '<p class="empty">Alle klanten op koers.</p>') + '</section>';
-    var soon = list('deals').filter(function (d) { return !CLOSED[d.stage] && d.stage !== 'Koelkast' && d.nextDate && daysBetween(td, d.nextDate) <= 7; }).sort(function (a, b) { return a.nextDate < b.nextDate ? -1 : 1; });
-    if (soon.length) h += '<section class="panel"><h3>Sales deze week</h3>' + soon.map(function (d) { return lineLink('#deal-' + d.id, d.name, d.nextDate, d.next); }).join('') + '</section>';
-    var dls = []; list('areas').forEach(function (a) { (a.deadlines || []).forEach(function (x) { if (!x.done && x.date && x.t && daysBetween(td, x.date) <= 14) dls.push({ a: a, x: x }); }); });
-    dls.sort(function (p, q) { return p.x.date < q.x.date ? -1 : 1; });
-    if (dls.length) h += '<section class="panel"><h3>Beheer: deadlines</h3>' + dls.map(function (p) { return lineLink('#domein-' + p.a.id, p.a.name, p.x.date, p.x.t); }).join('') + '</section>';
-    var stale = list('clients').filter(function (c) { return c.updated && daysBetween(c.updated, td) > 14; }).sort(byName);
-    if (stale.length) h += '<section class="panel"><h3>Lang niet bijgewerkt</h3><p class="small muted">Fiches ouder dan 14 dagen. Klopt de status nog?</p><div style="display:flex;gap:6px;flex-wrap:wrap">' + stale.map(function (c) { return '<a class="chip" href="#klant-' + esc(c.id) + '">' + esc(c.name) + '</a>'; }).join('') + '</div></section>';
-    return h + '</aside></div>';
+  /* ---- vandaag ---- */
+  // "Klant: ..." wordt een vet begin, zodat je de lijst kan scannen.
+  function briefRow(t) { var m = /^([^:]{2,34}): (.+)$/.exec(t) || /^(\d{1,2}:\d{2}[^:]{0,24}): (.+)$/.exec(t); return '<li>' + (m ? '<b>' + esc(m[1]) + '</b>' + esc(m[2].charAt(0).toUpperCase() + m[2].slice(1)) : esc(t)) + '</li>'; }
+  // Kolommetjes: open to do's over tijd, vandaag en de zes dagen erna.
+  function weekBars(open) {
+    var td = today(), b = [{ l: 'te laat', c: 'late', n: open.filter(function (t) { return t.date && t.date < td; }).length, tip: 'Over tijd' }];
+    for (var i = 0; i < 7; i++) { var d = parse(td); d.setDate(d.getDate() + i); var k = iso(d); b.push({ l: i ? DAGEN[d.getDay()].slice(0, 2) : 'nu', c: i ? '' : 'nu', n: open.filter(function (t) { return t.date === k || (!i && !t.date); }).length, tip: i ? longDate(k) : 'Vandaag' }); }
+    var mx = Math.max.apply(null, b.map(function (x) { return x.n; }).concat(1));
+    return '<div class="kol" role="img" aria-label="Open to do\'s: ' + b.map(function (x) { return x.tip + ' ' + x.n; }).join(', ') + '">' + b.map(function (x) { return '<div class="' + x.c + '" title="' + esc(x.tip + ': ' + plural(x.n, 'to do', "to do's")) + '"><b>' + (x.n || '') + '</b><i style="height:' + (x.n ? Math.max(4, Math.round(x.n / mx * 84)) : 0) + 'px"></i><span>' + x.l + '</span></div>'; }).join('') + '</div>';
   }
-  function lineLink(href, name, date, text) { var late = date < today(); return '<a href="' + esc(href) + '" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="display:flex;justify-content:space-between;gap:8px;font-weight:500">' + esc(name) + '<span class="chip' + (late ? ' late' : '') + '">' + esc(shortDate(date)) + '</span></span><span class="small muted">' + esc(text || '') + '</span></a>'; }
+  function stat(href, label, val, sub, cls) { return '<a class="stat" href="' + href + '"><span>' + label + '</span><b>' + esc(val) + '</b><small class="' + (cls || '') + '">' + esc(sub) + '</small></a>'; }
+  function deadlines(max) {
+    var td = today(), l = [];
+    list('areas').forEach(function (a) { (a.deadlines || []).forEach(function (x) { if (!x.done && x.date && x.t && (max == null || daysBetween(td, x.date) <= max)) l.push({ a: a, x: x }); }); });
+    return l.sort(function (p, q) { return p.x.date < q.x.date ? -1 : 1; });
+  }
+  function vVandaag(sub) {
+    var td = today(), all = list('todos').sort(sortTodos), open = all.filter(function (t) { return !t.done; });
+    var due = open.filter(function (t) { return !t.date || t.date <= td; }), top = due.filter(function (t) { return t.top; });
+    var done = all.filter(function (t) { return t.done && t.doneAt === td; });
+    var day = S.days[td] || {}, mails = day.mails || [], mo = mails.filter(function (m) { return !m.done; }).length;
+    if (sub === 'taken') return vTaken(open, due, done);
+    if (sub === 'mails') return vMails(day, mails, mo);
+
+    var late = due.filter(function (t) { return t.date && t.date < td; }).length;
+    var ev = day.events || [], now = new Date(), hm = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    var past = ev.filter(function (e) { return e.time && e.time < hm; }), coming = ev.filter(function (e) { return !e.time || e.time >= hm; }), nx = coming.filter(function (e) { return e.time; })[0];
+    var hot = list('clients').filter(function (c) { return c.status === 'rood' || c.status === 'oranje'; }).sort(function (a, b) { return (a.status === 'rood' ? 0 : 1) - (b.status === 'rood' ? 0 : 1) || byName(a, b); });
+    var red = hot.filter(function (c) { return c.status === 'rood'; }).length, dl = deadlines(14), dlate = dl.filter(function (p) { return p.x.date < td; }).length;
+
+    var a = '<a class="card hero" href="#vandaag/taken"><p class="lbl">Nog te doen vandaag</p><div class="total">' + due.length + ' <span>' + (due.length === 1 ? 'to do' : "to do's") + '</span></div>' +
+      '<p class="asof">' + (late ? late + ' over tijd, ' : '') + done.length + ' klaar vandaag</p><h3>Open per dag</h3>' + weekBars(open) + '</a>';
+    a += '<div class="stats">' +
+      stat('#vandaag/mails', 'Mails', mo, mails.length ? 'te behandelen' + (day.mailAt ? ', stand ' + day.mailAt : '') : 'nog niet ingelezen') +
+      stat('#vandaag', 'Volgende afspraak', nx ? nx.time : '–', nx ? nx.title : 'niets meer vandaag', 'clamp') +
+      stat('#klanten', 'Klanten in het oog', hot.length, red ? red + ' kritiek, ' + (hot.length - red) + ' aandacht' : hot.length ? 'geen kritiek' : 'alles op koers', red ? 'down' : '') +
+      stat('#beheer', 'Deadlines beheer', dl.length, dlate ? dlate + ' te laat' : 'binnen 14 dagen', dlate ? 'down' : '') + '</div>';
+    var brief = (day.brief || []).filter(function (b) { return b.t; });
+    if (brief.length) a += block('Vandaag in het kort', day.mailAt ? 'stand ' + esc(day.mailAt) : '', '<ul class="brief">' + brief.map(function (b) { return briefRow(b.t); }).join('') + '</ul>', 1);
+    a += block('Top 3', top.length > 3 ? '<em class="late">' + top.length + ' gekozen, kies er 3</em>' : 'moet vandaag af',
+      (top.length ? top.map(function (t, i) { return todoRow(t, i + 1); }).join('') : '<p class="empty">Nog geen top 3. Zet een ster bij de taken die vandaag het verschil maken.</p>') + '<a class="lnk" href="#vandaag/taken">Alle to do\'s</a>', 1);
+
+    var evRow = function (e) { return '<div class="ev' + (e === nx ? ' nu' : '') + '"><time>' + esc(e.time || 'hele dag') + '</time><span>' + esc(e.title) + '</span></div>'; };
+    var b = block('Agenda', day.updated ? 'stand ' + esc(shortDate(day.updated)) : '', ev.length ? (past.length ? '<details class="brd"><summary>' + plural(past.length, 'afspraak', 'afspraken') + ' eerder vandaag</summary>' + past.map(evRow).join('') + '</details>' : '') + (coming.length ? coming.map(evRow).join('') : '<p class="empty">Niets meer vandaag.</p>') : '<p class="empty">Geen agenda voor vandaag bewaard.</p>', 1);
+    var talks = list('people').filter(function (p) { return ev.some(function (e) { return matchPerson(p, e.title); }); });
+    if (talks.length) b += block('Gesprekken vandaag', '', talks.map(function (p) { var n = (p.agenda || []).filter(function (x) { return !x.done && x.t; }).length; return '<a class="ln av" href="#persoon-' + esc(p.id) + '"><span class="ava">' + esc(initials(p.name)) + '</span><span class="ln-t"><b>' + esc(p.name) + '</b><span>' + plural(n, 'agendapunt', 'agendapunten') + '</span></span><i class="pijl"></i></a>'; }).join(''), 1);
+    b += block('Radar klanten', '', hot.length ? hot.map(function (c) { return lineLink('#klant-' + c.id, c.name, pill(c.status), c.statusNote); }).join('') : '<p class="empty">Alle klanten op koers.</p>', 1);
+    var soon = list('deals').filter(function (d) { return !CLOSED[d.stage] && d.stage !== 'Koelkast' && d.nextDate && daysBetween(td, d.nextDate) <= 7; }).sort(function (x, y) { return x.nextDate < y.nextDate ? -1 : 1; });
+    if (soon.length) b += block('Sales deze week', '', soon.map(function (d) { return lineLink('#deal-' + d.id, d.name, when(d.nextDate), d.next); }).join(''), 1);
+    if (dl.length) b += block('Deadlines beheer', 'komende 14 dagen', dl.map(function (p) { return lineLink('#domein-' + p.a.id, p.x.t, when(p.x.date), p.a.name); }).join(''), 1);
+    var stale = list('clients').filter(function (c) { return c.updated && daysBetween(c.updated, td) > 14; }).sort(byName);
+    if (stale.length) b += block('Lang niet bijgewerkt', 'ouder dan 14 dagen', '<div class="tags">' + stale.map(function (c) { return '<a class="tag" href="#klant-' + esc(c.id) + '">' + esc(c.name) + '</a>'; }).join('') + '</div>');
+    return cols(a, b);
+  }
+  function vTaken(open, due, done) {
+    var td = today(), late = due.filter(function (t) { return t.date && t.date < td; }), now = due.filter(function (t) { return !t.date || t.date >= td; }), later = open.filter(function (t) { return t.date && t.date > td; });
+    var a = '<section class="blk"><div class="group">' + quickAdd() + '</div></section>' + block('Vandaag', now.length + ' open', now.length ? todoRows(now) : '<p class="empty">Niets anders voor vandaag.</p>', 1);
+    if (late.length) a += block('Over tijd', late.length + ' open', todoRows(late), 1);
+    if (done.length) a += block('Klaar vandaag', String(done.length), todoRows(done), 1);
+    var b = '', cur = '', buf = [];
+    var flush = function () { if (buf.length) b += block(esc(longDate(cur).replace(/ \d{4}$/, '')), String(buf.length), todoRows(buf), 1); buf = []; };
+    later.forEach(function (t) { if (t.date !== cur) { flush(); cur = t.date; } buf.push(t); }); flush();
+    return cols(a, b || block('Later', '', '<p class="empty">Nog niets gepland.</p>'));
+  }
+  function vMails(day, mails, mo) {
+    var td = today();
+    if (!mails.length) return block('Mails', '', '<p class="empty">Geen mails om te behandelen.</p>');
+    var row = function (m) { var i = mails.indexOf(m); return '<div class="todo mail' + (m.done ? ' done' : '') + '"><input type="checkbox" class="ck" data-check="' + esc('days|' + td + '|mails.' + i + '.done') + '"' + (m.done ? ' checked' : '') + ' aria-label="Behandeld">' +
+      '<div class="todo-b"><div class="t-title"><b>' + esc(m.who || '') + '</b><span>' + esc(m.t || '') + '</span></div>' + (m.act ? '<p class="act">' + esc(m.act) + '</p>' : '') +
+      '<div class="meta">' + (safeUrl(m.url) ? '<a class="tag" href="' + esc(m.url) + '" target="_blank" rel="noopener">Open mail</a>' : '') + (m.done ? '' : '<button class="tag" data-act="mail2todo" data-i="' + i + '">Maak to do</button>') + '</div></div></div>'; };
+    var o = mails.filter(function (m) { return !m.done; }), d = mails.filter(function (m) { return m.done; }), half = Math.ceil(o.length / 2);
+    var h = '<h2>' + plural(mo, 'mail', 'mails') + ' te behandelen<span>' + (day.mailAt ? 'stand ' + esc(day.mailAt) : '') + '</span></h2>';
+    h += o.length ? '<div class="cols dicht"><div class="col"><div class="group">' + o.slice(0, half).map(row).join('') + '</div></div>' + (o.length > half ? '<div class="col"><div class="group">' + o.slice(half).map(row).join('') + '</div></div>' : '') + '</div>' : '<div class="card"><p class="empty">Alles behandeld.</p></div>';
+    if (d.length) h += block('Behandeld', String(d.length), d.map(row).join(''), 1);
+    return h + (day.mailScope ? '<p class="small">' + esc(day.mailScope) + '</p>' : '');
+  }
   function matchPerson(p, title) {
     var keys = [String(p.name || '').split(' ')[0]].concat(String(p.match || '').split(',')).map(function (k) { return k.trim(); }).filter(Boolean);
     var t = ' ' + String(title).toLowerCase().replace(/[^a-z0-9àâäéèêëïîôöùûüç&]+/g, ' ') + ' ';
@@ -230,268 +301,238 @@
   }
 
   /* ---- klanten ---- */
-  function teamNames(c) { var n = (c.team || []).map(function (id) { return S.people[id] && S.people[id].name.split(' ')[0]; }).filter(Boolean); if (c.teamExtra) n.push(c.teamExtra); return n.join(', '); }
+  function teamNames(c) { var n = (c.team || []).map(function (id) { return S.people[id] && S.people[id].name.split(' ')[0]; }).filter(Boolean); if (c.teamExtra && n.indexOf(c.teamExtra) < 0) n.push(c.teamExtra); return n.join(', '); }
   function vKlanten() {
-    var cs = list('clients').sort(function (a, b) { var o = { rood: 0, oranje: 1, groen: 2 }; return (o[a.status] == null ? 2 : o[a.status]) - (o[b.status] == null ? 2 : o[b.status]) || byName(a, b); });
-    var f = ['alle', 'rood', 'oranje', 'groen'];
-    var h = '<div class="block-head"><div class="filters">' + f.map(function (k) { var n = k === 'alle' ? cs.length : cs.filter(function (c) { return (c.status || 'groen') === k; }).length; return '<button data-act="filter" data-k="' + k + '" aria-pressed="' + (filter === k) + '">' + (k === 'alle' ? 'Alle' : STATUS[k].w) + ' ' + n + '</button>'; }).join('') + '</div><button class="add" data-act="newclient">+ Nieuwe klant</button></div>';
-    var shown = cs.filter(function (c) { return filter === 'alle' || (c.status || 'groen') === filter; });
-    if (!cs.length) return h + '<p class="empty">Nog geen klanten. Voeg er een toe of laad je gegevens via Gegevens.</p>';
-    h += '<div class="cards">' + shown.map(function (c) {
-      var bl = (c.blockers || []).filter(function (b) { return b.t; }).length;
-      var next = (c.roadmap || []).filter(function (r) { return !r.done && r.t; })[0];
-      var nt = openTodos(function (t) { return t.client === c.id; }).length;
-      return '<a class="card" href="#klant-' + esc(c.id) + '"><h3><span>' + esc(c.name) + '</span>' + pill(c.status) + '</h3>' +
-        '<p class="small">' + esc(c.statusNote || '') + '</p>' +
-        wervenList(c, 4) +
-        (next ? '<p class="small muted"><b>Volgende:</b> ' + esc((next.when ? next.when + ': ' : '') + next.t) + '</p>' : '') +
-        '<div class="facts">' + (teamNames(c) ? '<span class="chip">' + esc(teamNames(c)) + '</span>' : '') + (bl ? '<span class="chip">' + bl + ' blocker' + (bl === 1 ? '' : 's') + '</span>' : '') + (nt ? '<span class="chip">' + nt + ' to do' + (nt === 1 ? '' : "'s") + '</span>' : '') + '</div></a>';
+    var rank = { rood: 0, oranje: 1, groen: 2 }, st = function (c) { return rank[c.status] == null ? 'groen' : c.status; };
+    var cs = list('clients').sort(function (a, b) { return rank[st(a)] - rank[st(b)] || byName(a, b); });
+    if (!cs.length) return '<div class="card"><p class="empty">Nog geen klanten. Voeg er een toe of laad je gegevens via Gegevens.</p><button class="lnk" data-act="newclient">Nieuwe klant</button></div>';
+    var n = function (k) { return cs.filter(function (c) { return st(c) === k; }).length; };
+    var h = '<div class="card hero"><p class="lbl">Klanten op koers</p><div class="total">' + n('groen') + ' <span>van ' + cs.length + '</span></div><div class="bar">' +
+      ['rood', 'oranje', 'groen'].map(function (k) { return n(k) ? '<span class="' + STATUS[k].c + '" style="flex:' + n(k) + '" title="' + STATUS[k].w + ': ' + n(k) + '"></span>' : ''; }).join('') + '</div>' +
+      '<div class="lg">' + ['rood', 'oranje', 'groen'].map(function (k) { return '<span class="' + STATUS[k].c + '"><i></i>' + STATUS[k].w + ' <b>' + n(k) + '</b></span>'; }).join('') + '</div></div>';
+    h += '<div class="ctl"><div class="seg">' + ['alle', 'rood', 'oranje', 'groen'].map(function (k) { return '<button data-act="filter" data-k="' + k + '" aria-pressed="' + (filter === k) + '">' + (k === 'alle' ? 'Alle' : STATUS[k].w) + '</button>'; }).join('') + '</div><button class="lnk" data-act="newclient">Nieuwe klant</button></div>';
+    var shown = cs.filter(function (c) { return filter === 'alle' || st(c) === filter; });
+    if (!shown.length) return h + '<div class="card"><p class="empty">Geen klanten met deze status.</p></div>';
+    return h + '<div class="cards">' + shown.map(function (c) {
+      var bl = (c.blockers || []).filter(function (b) { return b.t; }).length, next = (c.roadmap || []).filter(function (r) { return !r.done && r.t; })[0], nt = openTodos(function (t) { return t.client === c.id; }).length;
+      return '<a class="card kaart" href="#klant-' + esc(c.id) + '"><div class="k-top"><h3>' + esc(c.name) + '</h3>' + pill(c.status) + '</div>' +
+        (c.statusNote ? '<p>' + esc(c.statusNote) + '</p>' : '') + wervenList(c, 3) +
+        (next ? '<p class="small"><b>Volgende</b> ' + esc((next.when ? next.when + ': ' : '') + next.t) + '</p>' : '') +
+        feet([[bl, bl === 1 ? 'blocker' : 'blockers'], [nt, nt === 1 ? 'to do' : "to do's"]], teamNames(c)) + '</a>';
     }).join('') + '</div>';
-    return h;
   }
+  // Voetregel van een kaart: getallen links, namen rechts.
+  function feet(nums, right) { return '<div class="k-foot">' + nums.map(function (x) { return '<span><b>' + x[0] + '</b> ' + x[1] + '</span>'; }).join('') + (right ? '<span class="wie">' + esc(right) + '</span>' : '') + '</div>'; }
+
+  // Bewerkbare lijst. cfg.max: toon eerst zoveel rijen, de rest achter een knop. cfg.log: tijdlijn met de bron onder de tekst.
+  var opened = {};
   function rows(col, id, key, items, cfg) {
     items = items || [];
-    var gt = (cfg.check ? 'auto ' : '') + 'minmax(0,' + (cfg.extra ? '1.7fr' : '1fr') + ')' + (cfg.pre ? '' : '') + (cfg.extra ? ' minmax(0,1fr)' : '') + ' auto';
-    if (cfg.pre) gt = (cfg.check ? 'auto ' : '') + 'minmax(70px,.45fr) minmax(0,1.7fr)' + (cfg.extra ? ' minmax(0,1fr)' : '') + ' auto';
-    var h = '<div class="rows">' + items.map(function (it, i) {
+    var ok = col + '|' + id + '|' + key, n = cfg.max && !opened[ok] ? cfg.max : items.length;
+    var h = items.slice(0, n).map(function (it, i) {
       var b = key + '.' + i + '.';
-      return '<div class="row' + (cfg.check ? ' haschk' : '') + (cfg.check && it.done ? ' isdone' : '') + '" style="grid-template-columns:' + gt + '">' +
-        (cfg.check ? '<input type="checkbox" data-check="' + esc(col + '|' + id + '|' + b + 'done') + '"' + (it.done ? ' checked' : '') + ' aria-label="Klaar">' : '') +
-        (cfg.pre ? '<div class="c-pre">' + (cfg.pre.date ? '<input type="date" class="f" data-bind="' + esc(col + '|' + id + '|' + b + cfg.pre.k) + '" value="' + esc(it[cfg.pre.k] || '') + '" aria-label="' + esc(cfg.pre.ph) + '">' : field(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph, 'small')) + '</div>' : '') +
-        '<div class="c-main">' + field(col, id, b + 't', it.t, cfg.ph) + '</div>' +
-        (cfg.extra ? '<div class="c-extra">' + field(col, id, b + cfg.extra.k, it[cfg.extra.k], cfg.extra.ph) + '</div>' : '') +
-        '<button class="ib" data-act="delrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>';
-    }).join('') + '</div>';
-    return h + '<button class="add" data-act="addrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '">+ ' + esc(cfg.add || 'Toevoegen') + '</button>';
+      return '<div class="row' + (cfg.log ? ' log' : '') + (cfg.check ? ' haschk' : '') + (cfg.check && it.done ? ' isdone' : '') + '">' +
+        (cfg.check ? '<input type="checkbox" class="ck" data-check="' + esc(col + '|' + id + '|' + b + 'done') + '"' + (it.done ? ' checked' : '') + ' aria-label="Klaar">' : '') +
+        '<div class="c-main">' +
+        (cfg.pre ? '<div class="c-pre">' + (cfg.pre.date ? bindDate(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph, key === 'deadlines' && !it.done && it.date && it.date < today() ? 'late' : '') : field(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph)) + '</div>' : '') +
+        field(col, id, b + 't', it.t, cfg.ph) +
+        (cfg.extra ? '<div class="c-extra' + (it[cfg.extra.k] ? '' : ' leeg') + '">' + field(col, id, b + cfg.extra.k, it[cfg.extra.k], cfg.extra.ph) + '</div>' : '') + '</div>' +
+        '<button class="ib del" data-act="delrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>';
+    }).join('');
+    return h + '<div class="acts"><button class="lnk" data-act="addrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '">' + esc(cfg.add || 'Toevoegen') + ' toevoegen</button>' +
+      (items.length > n ? '<button class="lnk" data-act="more" data-k="' + esc(ok) + '">Alle ' + items.length + ' tonen</button>' : '') + '</div>';
   }
+  function rowBlock(title, sub, col, id, key, o, cfg) { return block(title, sub, rows(col, id, key, o[key], cfg), 1); }
   // Wat er recent gebeurde (meetings, mails, Slack, Trello), dagelijks aangevuld door Claude. Nieuwste bovenaan.
-  function recentBlock(col, id, o) {
-    return block('Recent', 'Sinds de vorige keer, nieuwste bovenaan', rows(col, id, 'recent', o.recent, { pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat gebeurde er', extra: { k: 'n', ph: 'Bron' }, add: 'Gebeurtenis' }));
+  function recentBlock(col, id, o, max) { return rowBlock('Recent', 'nieuwste bovenaan', col, id, 'recent', o, { log: 1, max: max, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat gebeurde er', extra: { k: 'n', ph: 'Bron' }, add: 'Gebeurtenis' }); }
+  function notesBlock(col, id, o, title, ph) { return block(title || 'Notities', '', field(col, id, 'notes', o.notes, ph || 'Vrije notities', 'multi')); }
+  function linksBlock(col, id, o) {
+    var links = (o.links || []).filter(function (l) { return safeUrl(l.url); });
+    return block('Links', '', (links.length ? '<div class="tags pad">' + links.map(function (l) { return '<a class="tag" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.t || l.url) + '</a>'; }).join('') + '</div>' : '') +
+      '<details class="brd"><summary>Links bewerken</summary>' + rows(col, id, 'links', o.links, { ph: 'Naam', extra: { k: 'url', ph: 'https://…' }, add: 'Link' }) + '</details>', 1);
   }
-  function block(title, sub, body) { return '<section class="block" id="s-' + slug(title) + '"><div class="block-head"><h2>' + title + '</h2>' + (sub ? '<span class="small muted">' + sub + '</span>' : '') + '</div>' + body + '</section>'; }
-  function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? '<div>' + items.sort(sortTodos).map(function (t, i) { return todoRow(t, i); }).join('') + '</div>' : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra)); }
+  function statusSelect(col, id, o) { return '<select class="st ' + (STATUS[o.status] || STATUS.groen).c + '" aria-label="Status" data-bind="' + col + '|' + esc(id) + '|status">' + Object.keys(STATUS).map(function (k) { return '<option value="' + k + '"' + ((o.status || 'groen') === k ? ' selected' : '') + '>' + STATUS[k].w + '</option>'; }).join('') + '</select>'; }
+  function kv(label, inner) { return '<label class="kv"><span>' + label + '</span>' + inner + '</label>'; }
+  function updated(o) { return '<p class="small">Bijgewerkt op ' + esc(o.updated ? longDate(o.updated) : 'nog niet') + '</p>'; }
+  function delButton(col, id, label) { return '<button class="lnk danger weg" data-act="delitem" data-col="' + col + '" data-id="' + esc(id) + '">' + label + '</button>'; }
 
   var KINDS = { blocker: { w: 'Blocker', c: 'bad' }, versneller: { w: 'Versneller', c: 'good' }, werf: { w: 'Werf', c: 'plain' } };
   function kindOf(w) { return KINDS[w.kind] ? w.kind : 'werf'; }
-  function jump(items) { return '<nav class="jump" aria-label="Ga naar">' + items.map(function (t) { return '<button data-act="jump" data-k="s-' + slug(t[1] || t[0]) + '">' + esc(t[0]) + '</button>'; }).join('') + '</nav>'; }
   function wervenCount(c) { var n = { blocker: 0, versneller: 0, werf: 0 }; (c.werven || []).forEach(function (w) { if (w.t && !w.done) n[kindOf(w)]++; }); return n; }
-  function wervenSub(c) { var n = wervenCount(c), p = []; if (n.blocker) p.push(n.blocker + ' blocker' + (n.blocker === 1 ? '' : 's')); if (n.versneller) p.push(n.versneller + ' versneller' + (n.versneller === 1 ? '' : 's')); if (n.werf) p.push(n.werf + ' lopend'); return p.join(' · '); }
+  function wervenSub(c) { var n = wervenCount(c), p = []; if (n.blocker) p.push(plural(n.blocker, 'blocker', 'blockers')); if (n.versneller) p.push(plural(n.versneller, 'versneller', 'versnellers')); if (n.werf) p.push(n.werf + ' lopend'); return p.join(', '); }
   function wervenBlock(id, c) {
     var ws = c.werven || [];
     var h = ws.map(function (w, i) {
       var b = 'werven.' + i + '.', k = kindOf(w);
-      return '<div class="werf k-' + k + (w.done ? ' isdone' : '') + '"><div class="werf-head">' +
-        '<input type="checkbox" data-check="' + esc('clients|' + id + '|' + b + 'done') + '"' + (w.done ? ' checked' : '') + ' aria-label="Afgerond">' +
-        '<div class="c-main">' + field('clients', id, b + 't', w.t, 'Werf, in een paar woorden', 'werf-t') + '</div>' +
-        '<button class="ib" data-act="delrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>' +
+      return '<div class="card werf k-' + k + (w.done ? ' isdone' : '') + '"><div class="werf-head">' +
+        '<input type="checkbox" class="ck" data-check="' + esc('clients|' + id + '|' + b + 'done') + '"' + (w.done ? ' checked' : '') + ' aria-label="Afgerond">' +
+        field('clients', id, b + 't', w.t, 'Werf, in een paar woorden', 'werf-t') +
+        '<button class="ib del" data-act="delrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>' +
         field('clients', id, b + 'n', w.n, 'Deelpunten, één per lijn', 'multi') +
-        '<div class="werf-foot"><select class="f" aria-label="Soort" data-bind="' + esc('clients|' + id + '|' + b + 'kind') + '">' + Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + KINDS[x].w + '</option>'; }).join('') + '</select>' +
-        field('clients', id, b + 'owner', w.owner, 'Wie trekt dit', 'small') + '</div></div>';
+        '<div class="werf-foot"><select class="st ' + KINDS[k].c + '" aria-label="Soort" data-bind="' + esc('clients|' + id + '|' + b + 'kind') + '">' + Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + KINDS[x].w + '</option>'; }).join('') + '</select>' +
+        field('clients', id, b + 'owner', w.owner, 'Wie trekt dit') + '</div></div>';
     }).join('');
-    return block('Grote werven', wervenSub(c) || 'Versnellers en blockers', (ws.length ? '<div class="werven">' + h + '</div>' : '<p class="empty">Nog geen werven. Zet hier de drie tot zes grote thema\'s die het tempo bepalen.</p>') + '<button class="add" data-act="addrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven">+ Werf</button>');
+    return '<section class="blk"><h2>Grote werven<span>' + (wervenSub(c) || 'versnellers en blockers') + '</span></h2>' + (h || '<div class="card"><p class="empty">Nog geen werven. Zet hier de drie tot zes grote thema\'s die het tempo bepalen.</p></div>') + '<button class="lnk los" data-act="addrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven">Werf toevoegen</button></section>';
   }
   function wervenList(c, max) {
     var ws = (c.werven || []).filter(function (w) { return w.t && !w.done; });
     if (!ws.length) return '';
-    return '<ul class="wlist">' + ws.slice(0, max || 99).map(function (w) { return '<li class="k-' + kindOf(w) + '"><span>' + esc(w.t) + '</span></li>'; }).join('') + (max && ws.length > max ? '<li class="more">+ ' + (ws.length - max) + ' meer</li>' : '') + '</ul>';
+    return '<ul class="wlist">' + ws.slice(0, max || 99).map(function (w) { return '<li class="k-' + kindOf(w) + '" title="' + KINDS[kindOf(w)].w + '">' + esc(w.t) + '</li>'; }).join('') + (max && ws.length > max ? '<li class="more">en nog ' + (ws.length - max) + '</li>' : '') + '</ul>';
   }
   function wervenFull(c) {
     var ws = (c.werven || []).filter(function (w) { return w.t && !w.done; });
     if (!ws.length) return '<p class="empty">Nog geen werven ingevuld.</p>';
-    return '<div class="werven ro">' + ws.map(function (w) { var k = kindOf(w), pts = String(w.n || '').split('\n').map(function (x) { return x.replace(/^\s*[-•]\s*/, '').trim(); }).filter(Boolean);
-      return '<div class="werf k-' + k + '"><div class="werf-ro"><b>' + esc(w.t) + '</b><span class="tag">' + KINDS[k].w + (w.owner ? ' · ' + esc(w.owner) : '') + '</span></div>' + (pts.length ? '<ul>' + pts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>'; }).join('') + '</div>';
+    return ws.map(function (w) { var k = kindOf(w), pts = String(w.n || '').split('\n').map(function (x) { return x.replace(/^\s*[-•]\s*/, '').trim(); }).filter(Boolean);
+      return '<div class="wf"><div class="wf-h"><b>' + esc(w.t) + '</b><span class="pill ' + KINDS[k].c + '">' + KINDS[k].w + '</span></div>' + (w.owner ? '<span class="small">' + esc(w.owner) + '</span>' : '') + (pts.length ? '<ul>' + pts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>'; }).join('');
   }
 
-  function vKlant(id) {
+  function vKlant(id, sub) {
     var c = S.clients[id];
-    if (!c) return '<a class="back" href="#klanten">← Alle klanten</a><p class="empty">Deze klant bestaat niet (meer).</p>';
-    var h = '<a class="back" href="#klanten">← Alle klanten</a>';
-    h += '<section class="panel soft"><div class="fiche-top">' +
-      '<label class="kv"><span>Status</span><select class="f" data-bind="clients|' + esc(id) + '|status">' + Object.keys(STATUS).map(function (k) { return '<option value="' + k + '"' + ((c.status || 'groen') === k ? ' selected' : '') + '>' + STATUS[k].w + '</option>'; }).join('') + '</select></label>' +
-      '<label class="kv"><span>Mijn rol</span>' + field('clients', id, 'role', c.role, 'Pacer, consultant, sparring') + '</label>' +
-      '<label class="kv"><span>Ritme</span>' + field('clients', id, 'rhythm', c.rhythm, 'Welke meetings, hoe vaak') + '</label>' +
-      '<label class="kv"><span>Type</span>' + field('clients', id, 'type', c.type, 'E-commerce, lead gen') + '</label></div>' +
-      '<label class="kv"><span>Waar staan we, in één zin</span>' + field('clients', id, 'statusNote', c.statusNote, 'Waarom deze status?') + '</label>' +
-      '<div class="kv"><span>Team</span><div class="team">' + list('people').sort(byName).map(function (p) { return '<label><input type="checkbox" data-team="' + esc(id) + '|' + esc(p.id) + '"' + ((c.team || []).indexOf(p.id) >= 0 ? ' checked' : '') + '> ' + esc(p.name.split(' ')[0]) + '</label>'; }).join('') + '</div>' + field('clients', id, 'teamExtra', c.teamExtra, 'Ook betrokken buiten je circle') + '</div>' +
-      '<p class="small muted">Laatst bijgewerkt: ' + esc(c.updated ? longDate(c.updated) : 'nog niet') + '</p></section>';
-    h = h.replace('<section class="panel soft">', jump([['Recent'], ['Werven', 'Grote werven'], ['Doelen', 'Doelstellingen'], ['Roadmap'], ['Blockers'], ['Wacht op klant', 'Wacht op de klant'], ['Stakeholders'], ['Kansen', 'Kansen en risico\u2019s'], ['Commercieel'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
-    h += recentBlock('clients', id, c);
-    h += wervenBlock(id, c);
-    h += '<div class="grid2">';
-    h += block('Doelstellingen', 'Waar sturen we op', rows('clients', id, 'goals', c.goals, { ph: 'Doel of target', extra: { k: 'n', ph: 'Stand of bron' }, add: 'Doel' }));
-    h += block('Roadmap', 'Wat komt wanneer', rows('clients', id, 'roadmap', c.roadmap, { check: 1, pre: { k: 'when', ph: 'Wanneer' }, ph: 'Mijlpaal', add: 'Mijlpaal' }));
-    h += block('Blockers', 'Concreet, met eigenaar', rows('clients', id, 'blockers', c.blockers, { ph: 'Blocker', extra: { k: 'owner', ph: 'Wie lost het op' }, add: 'Blocker' }));
-    h += block('Wacht op de klant', 'Beslissingen en input', rows('clients', id, 'decisions', c.decisions, { check: 1, ph: 'Wat moet de klant beslissen of aanleveren', add: 'Punt' }));
-    h += block('Stakeholders', 'Wie is wie', rows('clients', id, 'stakeholders', c.stakeholders, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Hoe mee omgaan' }, add: 'Stakeholder' }));
-    h += block('Kansen en risico\u2019s', 'Upsell, churn, relatie', rows('clients', id, 'opps', c.opps, { ph: 'Kans of risico', add: 'Kans of risico' }));
-    h += block('Commercieel', 'Fee, scope, contract', rows('clients', id, 'commercial', c.commercial, { ph: 'Afspraak', add: 'Afspraak' }));
-    var links = (c.links || []).filter(function (l) { return safeUrl(l.url); });
-    h += block('Links', '', (links.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap">' + links.map(function (l) { return '<a class="chip" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.t || l.url) + '</a>'; }).join('') + '</div>' : '') + rows('clients', id, 'links', c.links, { ph: 'Naam', extra: { k: 'url', ph: 'https://…' }, add: 'Link' }));
-    h += '</div>';
-    h += todoBlock(openTodos(function (t) { return t.client === id; }), id, null);
-    h += block('Notities', '', field('clients', id, 'notes', c.notes, 'Vrije notities'));
-    h += '<button class="add danger" data-act="delitem" data-col="clients" data-id="' + esc(id) + '">Klant verwijderen</button>';
-    return h;
+    if (!c) return '<div class="card"><p class="empty">Deze klant bestaat niet (meer).</p></div>';
+    if (sub === 'recent') return '<div class="smal">' + recentBlock('clients', id, c) + '</div>';
+    if (sub === 'taken') return '<div class="smal">' + todoBlock(openTodos(function (t) { return t.client === id; }), id, null) + '</div>';
+    if (sub === 'plan') return cols(
+      rowBlock('Roadmap', 'wat komt wanneer', 'clients', id, 'roadmap', c, { check: 1, pre: { k: 'when', ph: 'Wanneer' }, ph: 'Mijlpaal', add: 'Mijlpaal' }),
+      rowBlock('Doelstellingen', 'waar sturen we op', 'clients', id, 'goals', c, { ph: 'Doel of target', extra: { k: 'n', ph: 'Stand of bron' }, add: 'Doel' }) +
+      rowBlock('Kansen en risico\u2019s', 'upsell, churn, relatie', 'clients', id, 'opps', c, { ph: 'Kans of risico', add: 'Kans of risico' }));
+    if (sub === 'relatie') return cols(
+      rowBlock('Stakeholders', 'wie is wie', 'clients', id, 'stakeholders', c, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Hoe mee omgaan' }, add: 'Stakeholder' }) +
+      block('Team', '', '<div class="tags">' + list('people').sort(byName).map(function (p) { return '<label class="tgl"><input type="checkbox" data-team="' + esc(id) + '|' + esc(p.id) + '"' + ((c.team || []).indexOf(p.id) >= 0 ? ' checked' : '') + '><span>' + esc(p.name.split(' ')[0]) + '</span></label>'; }).join('') + '</div>' + kv('Ook betrokken buiten je circle', field('clients', id, 'teamExtra', c.teamExtra, 'Namen'))),
+      rowBlock('Commercieel', 'fee, scope, contract', 'clients', id, 'commercial', c, { ph: 'Afspraak', add: 'Afspraak' }) + linksBlock('clients', id, c) + notesBlock('clients', id, c) + delButton('clients', id, 'Klant verwijderen'));
+    return cols(
+      '<div class="card stand"><div class="k-top"><span class="lbl">Waar staan we</span>' + statusSelect('clients', id, c) + '</div>' + field('clients', id, 'statusNote', c.statusNote, 'Waarom deze status, in één zin', 'groot') +
+      '<div class="kvs">' + kv('Mijn rol', field('clients', id, 'role', c.role, 'Pacer, consultant, sparring')) + kv('Type', field('clients', id, 'type', c.type, 'E-commerce, lead gen')) + kv('Ritme', field('clients', id, 'rhythm', c.rhythm, 'Welke meetings, hoe vaak')) +
+      '<div class="kv"><span>Team</span><a href="#klant-' + esc(id) + '/relatie">' + esc(teamNames(c) || 'Nog niemand') + '</a></div></div>' + updated(c) + '</div>' +
+      rowBlock('Blockers', 'met eigenaar', 'clients', id, 'blockers', c, { ph: 'Blocker', extra: { k: 'owner', ph: 'Wie lost het op' }, add: 'Blocker' }) +
+      rowBlock('Wacht op de klant', 'beslissingen en input', 'clients', id, 'decisions', c, { check: 1, ph: 'Wat moet de klant beslissen of aanleveren', add: 'Punt' }),
+      wervenBlock(id, c));
   }
 
   /* ---- circle ---- */
   function clientsOf(pid) { return list('clients').filter(function (c) { return (c.team || []).indexOf(pid) >= 0; }).sort(byName); }
   function vCircle() {
     var ps = list('people').sort(byName);
-    var h = '<div class="block-head"><p class="muted">Per teamlid: de klanten, de open punten en de persoonlijke ontwikkeling.</p><button class="add" data-act="newperson">+ Nieuw teamlid</button></div>';
-    if (!ps.length) return h + '<p class="empty">Nog geen teamleden.</p>';
-    return h + '<div class="cards">' + ps.map(function (p) {
-      var cs = clientsOf(p.id), nt = openTodos(function (t) { return t.person === p.id; }).length, na = (p.agenda || []).filter(function (a) { return !a.done && a.t; }).length;
-      var f = (p.focus || []).filter(function (x) { return x.t; })[0];
-      return '<a class="card" href="#persoon-' + esc(p.id) + '"><h3><span>' + esc(p.name) + '</span></h3><p class="small muted">' + esc(p.role || '') + '</p>' +
-        (p.note ? '<p class="small">' + esc(p.note) + '</p>' : '') +
-        (f ? '<p class="small"><b>Focus:</b> ' + esc(f.t) + '</p>' : '') +
-        '<div class="facts">' + cs.map(function (c) { return '<span class="chip">' + esc(c.name) + '</span>'; }).join('') + '</div>' +
-        '<div class="facts">' + (na ? '<span class="chip">' + na + ' agendapunt' + (na === 1 ? '' : 'en') + '</span>' : '') + (nt ? '<span class="chip">' + nt + ' to do' + (nt === 1 ? '' : "'s") + '</span>' : '') + '</div></a>';
+    if (!ps.length) return '<div class="card"><p class="empty">Nog geen teamleden.</p><button class="lnk" data-act="newperson">Nieuw teamlid</button></div>';
+    return '<div class="ctl"><p class="small">Klanten, open punten en ontwikkeling per teamlid</p><button class="lnk" data-act="newperson">Nieuw teamlid</button></div><div class="cards">' + ps.map(function (p) {
+      var cs = clientsOf(p.id), nt = openTodos(function (t) { return t.person === p.id; }).length, na = (p.agenda || []).filter(function (a) { return !a.done && a.t; }).length, f = (p.focus || []).filter(function (x) { return x.t && !x.done; })[0];
+      return '<a class="card kaart" href="#persoon-' + esc(p.id) + '"><div class="k-top"><span class="ava">' + esc(initials(p.name)) + '</span><div class="k-nm"><h3>' + esc(p.name) + '</h3><p class="small">' + esc(p.role || '') + '</p></div></div>' +
+        (p.note ? '<p class="clamp3">' + esc(p.note) + '</p>' : '') + (f ? '<p class="small"><b>Focus</b> ' + esc(f.t) + '</p>' : '') +
+        (cs.length ? '<div class="tags">' + cs.map(function (c) { return '<span class="tag"><i class="' + (STATUS[c.status] || STATUS.groen).c + '" title="' + (STATUS[c.status] || STATUS.groen).w + '"></i>' + esc(c.name) + '</span>'; }).join('') + '</div>' : '') +
+        feet([[na, na === 1 ? 'agendapunt' : 'agendapunten'], [nt, nt === 1 ? 'to do' : "to do's"]]) + '</a>';
     }).join('') + '</div>';
   }
   function li(items, k) { items = (items || []).filter(function (x) { return x.t; }); return items.length ? '<ul>' + items.slice(0, k || 4).map(function (x) { return '<li>' + esc((x.when ? x.when + ': ' : '') + x.t) + '</li>'; }).join('') + '</ul>' : '<p class="empty">Nog niets ingevuld.</p>'; }
-  function vPersoon(id) {
+  function vPersoon(id, sub) {
     var p = S.people[id];
-    if (!p) return '<a class="back" href="#circle">← Circle</a><p class="empty">Dit teamlid bestaat niet (meer).</p>';
-    var h = '<a class="back" href="#circle">← Circle</a>';
-    h += '<section class="panel soft"><div class="fiche-top">' +
-      '<label class="kv"><span>Rol</span>' + field('people', id, 'role', p.role, 'Functie') + '</label>' +
-      '<label class="kv"><span>Ritme</span>' + field('people', id, 'rhythm', p.rhythm, 'Weekly, quarterly one-on-one') + '</label>' +
-      '<label class="kv"><span>Herken in agenda</span>' + field('people', id, 'match', p.match, 'Extra trefwoorden, met komma') + '</label></div>' +
-      '<label class="kv"><span>Nu belangrijk</span>' + field('people', id, 'note', p.note, 'Afwezigheid, context, wat speelt er') + '</label></section>';
-    h = h.replace('<section class="panel soft">', jump([['Recent'], ['Klanten'], ['Sterktes'], ['Valkuilen'], ['Focus', 'Focuspunten ontwikkeling'], ['Agenda', 'Agenda volgende gesprek'], ['Feedback'], ["To do's", "Open to do's"], ['Notities']]) + '<section class="panel soft">');
-    h += recentBlock('people', id, p);
-    var cs = clientsOf(id);
-    h += block('Klanten', cs.length + ' klant' + (cs.length === 1 ? '' : 'en'), cs.length ? cs.map(function (c) {
-      return '<details class="klant"><summary><span class="nm">' + esc(c.name) + '</span>' + pill(c.status) + '</summary><div class="in">' +
-        '<p>' + esc(c.statusNote || '') + '</p>' +
-        '<div><div class="bd-label">Grote werven</div>' + wervenFull(c) + '</div>' +
-        '<div class="grid2" style="gap:14px 28px"><div><div class="bd-label">Doelstellingen</div>' + li(c.goals) + '</div><div><div class="bd-label">Roadmap</div>' + li((c.roadmap || []).filter(function (r) { return !r.done; })) + '</div>' +
-        '<div><div class="bd-label">Blockers</div>' + li(c.blockers) + '</div><div><div class="bd-label">Stakeholders</div>' + ((c.stakeholders || []).filter(function (s) { return s.name; }).length ? '<ul>' + c.stakeholders.filter(function (s) { return s.name; }).slice(0, 5).map(function (s) { return '<li>' + esc(s.name + (s.t ? ', ' + s.t : '')) + '</li>'; }).join('') + '</ul>' : '<p class="empty">Nog niets ingevuld.</p>') + '</div></div>' +
-        '<a class="back" href="#klant-' + esc(c.id) + '">Open de volledige klantfiche →</a></div></details>';
-    }).join('') : '<p class="empty">Nog aan geen klant gekoppeld. Vink dit teamlid aan in een klantfiche.</p>');
-    h += '<div class="grid2">';
-    h += block('Sterktes', 'Waar inzetten en bekrachtigen', rows('people', id, 'strengths', p.strengths, { ph: 'Sterkte', extra: { k: 'n', ph: 'Voorbeeld of bron' }, add: 'Sterkte' }));
-    h += block('Valkuilen', 'Waar op letten', rows('people', id, 'pitfalls', p.pitfalls, { ph: 'Valkuil', extra: { k: 'n', ph: 'Voorbeeld of bron' }, add: 'Valkuil' }));
-    h += block('Focuspunten ontwikkeling', 'Zelf gekozen', rows('people', id, 'focus', p.focus, { check: 1, ph: 'Focuspunt', extra: { k: 'n', ph: 'Afspraak of volgende stap' }, add: 'Focuspunt' }));
-    h += block('Agenda volgende gesprek', 'Te bespreken', rows('people', id, 'agenda', p.agenda, { check: 1, ph: 'Agendapunt', add: 'Agendapunt' }));
-    h += '</div>';
-    h += block('Feedback', 'Logboek, nieuwste bovenaan', rows('people', id, 'feedback', p.feedback, { pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat is er gezegd of gezien', extra: { k: 'n', ph: 'Van wie, context' }, add: 'Feedback' }));
-    h += todoBlock(openTodos(function (t) { return t.person === id; }), null, id);
-    h += block('Notities', '', field('people', id, 'notes', p.notes, 'Vrije notities'));
-    h += '<button class="add danger" data-act="delitem" data-col="people" data-id="' + esc(id) + '">Teamlid verwijderen</button>';
-    return h;
+    if (!p) return '<div class="card"><p class="empty">Dit teamlid bestaat niet (meer).</p></div>';
+    if (sub === 'recent') return '<div class="smal">' + recentBlock('people', id, p) + '</div>';
+    if (sub === 'groei') return cols(
+      rowBlock('Focuspunten', 'zelf gekozen', 'people', id, 'focus', p, { check: 1, ph: 'Focuspunt', extra: { k: 'n', ph: 'Afspraak of volgende stap' }, add: 'Focuspunt' }) +
+      rowBlock('Feedback', 'nieuwste bovenaan', 'people', id, 'feedback', p, { log: 1, max: 8, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat is er gezegd of gezien', extra: { k: 'n', ph: 'Van wie, context' }, add: 'Feedback' }),
+      rowBlock('Sterktes', 'inzetten en bekrachtigen', 'people', id, 'strengths', p, { ph: 'Sterkte', extra: { k: 'n', ph: 'Voorbeeld of bron' }, add: 'Sterkte' }) +
+      rowBlock('Valkuilen', 'waar op letten', 'people', id, 'pitfalls', p, { ph: 'Valkuil', extra: { k: 'n', ph: 'Voorbeeld of bron' }, add: 'Valkuil' }));
+    if (sub === 'klanten') {
+      var cs = clientsOf(id);
+      return cs.length ? '<div class="group blk">' + cs.map(function (c) {
+        return '<details class="brd klant"><summary><span class="ln-t"><b>' + esc(c.name) + '</b><span>' + esc(c.statusNote || '') + '</span></span>' + pill(c.status) + '</summary><div class="in">' +
+          '<div><h4>Grote werven</h4>' + wervenFull(c) + '</div>' +
+          '<div class="kvs"><div><h4>Doelstellingen</h4>' + li(c.goals) + '</div><div><h4>Roadmap</h4>' + li((c.roadmap || []).filter(function (r) { return !r.done; })) + '</div>' +
+          '<div><h4>Blockers</h4>' + li(c.blockers) + '</div><div><h4>Stakeholders</h4>' + li((c.stakeholders || []).filter(function (s) { return s.name; }).map(function (s) { return { t: s.name + (s.t ? ', ' + s.t : '') }; }), 5) + '</div></div>' +
+          '<a class="lnk" href="#klant-' + esc(c.id) + '">Open de klantfiche</a></div></details>';
+      }).join('') + '</div>' : '<div class="card"><p class="empty">Nog aan geen klant gekoppeld. Voeg dit teamlid toe in een klantfiche, onder Relatie.</p></div>';
+    }
+    return cols(
+      '<div class="card stand"><span class="lbl">Nu belangrijk</span>' + field('people', id, 'note', p.note, 'Afwezigheid, context, wat speelt er', 'groot') +
+      '<div class="kvs">' + kv('Rol', field('people', id, 'role', p.role, 'Functie')) + kv('Ritme', field('people', id, 'rhythm', p.rhythm, 'Weekly, quarterly one-on-one')) + kv('Herken in agenda', field('people', id, 'match', p.match, 'Extra trefwoorden, met komma')) + '</div></div>' +
+      rowBlock('Agenda volgende gesprek', (p.agenda || []).filter(function (a) { return !a.done && a.t; }).length + ' open', 'people', id, 'agenda', p, { check: 1, ph: 'Agendapunt', add: 'Agendapunt' }),
+      recentBlock('people', id, p, 5) + todoBlock(openTodos(function (t) { return t.person === id; }), null, id) + notesBlock('people', id, p) + delButton('people', id, 'Teamlid verwijderen'));
   }
-
 
   /* ---- sales ---- */
   function money(n) { n = +n || 0; return '€ ' + Math.round(n).toLocaleString('nl-BE'); }
-  function vSales() {
-    var ds = list('deals'), td = today();
-    var open = ds.filter(function (d) { return !CLOSED[d.stage] && d.stage !== 'Koelkast'; });
-    var tot = 0, w = 0; open.forEach(function (d) { tot += +d.amount || 0; w += (+d.amount || 0) * (+d.chance || 0) / 100; });
-    var groups = { open: 'Lopend ' + open.length, Koelkast: 'Koelkast ' + ds.filter(function (d) { return d.stage === 'Koelkast'; }).length, gesloten: 'Afgesloten ' + ds.filter(function (d) { return CLOSED[d.stage]; }).length };
-    var h = '<div class="block-head"><div class="filters">' + Object.keys(groups).map(function (k) { return '<button data-act="sfilter" data-k="' + k + '" aria-pressed="' + (sfilter === k) + '">' + groups[k] + '</button>'; }).join('') + '</div><button class="add" data-act="newdeal">+ Nieuw traject</button></div>';
-    if (!ds.length) return h + '<p class="empty">Nog geen salestrajecten.</p>';
-    if (sfilter === 'open') h += '<p class="muted">Lopende trajecten samen ' + money(tot) + ' geraamd; gewogen naar kans ' + money(w) + ' (alleen trajecten met een ingevulde kans). Vul per traject bedrag en kans aan.</p>';
-    var shown = ds.filter(function (d) { return sfilter === 'open' ? (!CLOSED[d.stage] && d.stage !== 'Koelkast') : sfilter === 'Koelkast' ? d.stage === 'Koelkast' : CLOSED[d.stage]; });
+  function vSales(sub) {
+    var ds = list('deals'), td = today(), nieuw = '<button class="lnk" data-act="newdeal">Nieuw traject</button>';
+    if (!ds.length) return '<div class="card"><p class="empty">Nog geen salestrajecten.</p>' + nieuw + '</div>';
+    var shown = ds.filter(function (d) { return sub === 'koelkast' ? d.stage === 'Koelkast' : sub === 'gesloten' ? CLOSED[d.stage] : !CLOSED[d.stage] && d.stage !== 'Koelkast'; });
     var by = {}; shown.forEach(function (d) { (by[d.stage || 'Lead'] = by[d.stage || 'Lead'] || []).push(d); });
+    var h = '';
+    if (!sub) {
+      var tot = 0, w = 0, zonder = 0, mx = 1; shown.forEach(function (d) { tot += +d.amount || 0; w += (+d.amount || 0) * (+d.chance || 0) / 100; if (!+d.amount) zonder++; });
+      STAGES.forEach(function (s) { if (by[s]) mx = Math.max(mx, by[s].length); });
+      h += cols('<div class="card hero"><p class="lbl">Lopende trajecten</p><div class="total">' + money(tot) + '</div><p class="asof">Geraamd per jaar' + (zonder ? '. ' + zonder + ' van de ' + shown.length + ' zonder bedrag' : '') + '</p></div>' +
+        '<div class="stats"><div class="stat"><span>Gewogen naar kans</span><b>' + money(w) + '</b><small>enkel met ingevulde kans</small></div><div class="stat"><span>Trajecten</span><b>' + shown.length + '</b><small>' + shown.filter(function (d) { return d.nextDate && d.nextDate < td; }).length + ' met stap over tijd</small></div></div>',
+        '<div class="card fases"><p class="lbl">Per fase</p>' + STAGES.filter(function (s) { return by[s]; }).map(function (s) { var am = by[s].reduce(function (n, d) { return n + (+d.amount || 0); }, 0); return '<div class="rk"><div><span>' + s + (am ? ' <small>' + money(am) + '</small>' : '') + '</span><b>' + by[s].length + '</b></div><i style="width:' + Math.round(by[s].length / mx * 100) + '%"></i></div>'; }).join('') + '</div>');
+    }
+    h += '<div class="ctl los"><p class="small">' + plural(shown.length, 'traject', 'trajecten') + '</p>' + nieuw + '</div>';
     STAGES.forEach(function (st) {
       if (!by[st]) return;
-      h += '<section class="block"><h2>' + st + '</h2><div class="cards">' + by[st].sort(function (a, b) { return (a.nextDate || '9') < (b.nextDate || '9') ? -1 : 1; }).map(function (d) {
-        var late = d.nextDate && d.nextDate < td && !CLOSED[d.stage];
-        return '<a class="card" href="#deal-' + esc(d.id) + '"><h3><span>' + esc(d.name) + '</span>' + (d.nextDate ? '<span class="chip' + (late ? ' late' : '') + '">' + esc(shortDate(d.nextDate)) + '</span>' : '') + '</h3>' +
-          '<p class="small">' + esc(d.statusNote || '') + '</p>' + (d.next ? '<p class="small muted"><b>Volgende stap:</b> ' + esc(d.next) + '</p>' : '') +
-          '<div class="facts">' + (d.kind ? '<span class="chip">' + esc(d.kind) + '</span>' : '') + (+d.amount ? '<span class="chip">' + money(d.amount) + (d.chance ? ' · ' + (+d.chance) + '%' : '') + '</span>' : '') + (d.team ? '<span class="chip">' + esc(d.team) + '</span>' : '') + '</div></a>';
+      h += '<section class="blk"><h2>' + st + '<span>' + by[st].length + '</span></h2><div class="cards">' + by[st].sort(function (a, b) { return (a.nextDate || '9') < (b.nextDate || '9') ? -1 : 1; }).map(function (d) {
+        return '<a class="card kaart" href="#deal-' + esc(d.id) + '"><div class="k-top"><h3>' + esc(d.name) + '</h3>' + (d.nextDate && !CLOSED[d.stage] ? when(d.nextDate) : '') + '</div>' +
+          (+d.amount ? '<p class="bedrag">' + money(d.amount) + (d.chance ? ' <span>' + (+d.chance) + '% kans</span>' : '') + '</p>' : '') +
+          (d.statusNote ? '<p>' + esc(d.statusNote) + '</p>' : '') + (d.next ? '<p class="small"><b>Volgende stap</b> ' + esc(d.next) + '</p>' : '') +
+          '<div class="k-foot">' + (d.kind ? '<span>' + esc(d.kind) + '</span>' : '') + (d.team ? '<span class="wie">' + esc(d.team) + '</span>' : '') + '</div></a>';
       }).join('') + '</div></section>';
     });
     return h;
   }
-  function numField(col, id, path, val, ph) { return '<input class="f" style="width:100%;margin:0" type="number" inputmode="decimal" data-bind="' + esc(col + '|' + id + '|' + path) + '" value="' + esc(val == null ? '' : val) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '">'; }
-  function linksBlock(col, id, o) { var links = (o.links || []).filter(function (l) { return safeUrl(l.url); }); return block('Links', '', (links.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap">' + links.map(function (l) { return '<a class="chip" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.t || l.url) + '</a>'; }).join('') + '</div>' : '') + rows(col, id, 'links', o.links, { ph: 'Naam', extra: { k: 'url', ph: 'https://…' }, add: 'Link' })); }
+  function numField(col, id, path, val, ph) { return '<input class="f" type="number" inputmode="decimal" data-bind="' + esc(col + '|' + id + '|' + path) + '" value="' + esc(val == null ? '' : val) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '">'; }
   function vDeal(id) {
     var d = S.deals[id];
-    if (!d) return '<a class="back" href="#sales">← Alle trajecten</a><p class="empty">Dit traject bestaat niet (meer).</p>';
-    var cl = S.clients[d.client];
-    var h = '<a class="back" href="#sales">← Alle trajecten</a>';
-    h += '<section class="panel soft"><div class="fiche-top">' +
-      '<label class="kv"><span>Fase</span><select class="f" data-bind="deals|' + esc(id) + '|stage">' + STAGES.map(function (s) { return '<option' + ((d.stage || 'Lead') === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></label>' +
-      '<label class="kv"><span>Soort</span>' + field('deals', id, 'kind', d.kind, 'Nieuwe klant, upsell, aanbesteding') + '</label>' +
-      '<label class="kv"><span>Raming per jaar (€)</span>' + numField('deals', id, 'amount', d.amount, 'Bedrag') + '</label>' +
-      '<label class="kv"><span>Kans (%)</span>' + numField('deals', id, 'chance', d.chance, '0 tot 100') + '</label>' +
-      '<label class="kv"><span>Team</span>' + field('deals', id, 'team', d.team, 'Wie werkt mee') + '</label>' +
-      '<label class="kv"><span>Bestaande klant</span><select class="f" data-bind="deals|' + esc(id) + '|client">' + opts('clients', d.client, 'Geen') + '</select></label></div>' +
-      '<label class="kv"><span>Waar staan we, in één zin</span>' + field('deals', id, 'statusNote', d.statusNote, 'Stand van zaken') + '</label>' +
-      '<div class="fiche-top"><label class="kv"><span>Volgende stap</span>' + field('deals', id, 'next', d.next, 'Wat moet er nu gebeuren') + '</label>' +
-      '<label class="kv"><span>Tegen wanneer</span><input type="date" class="f" data-bind="deals|' + esc(id) + '|nextDate" value="' + esc(d.nextDate || '') + '"></label></div>' +
-      (cl ? '<a class="back" href="#klant-' + esc(cl.id) + '">Naar de klantfiche van ' + esc(cl.name) + ' →</a>' : '') +
-      '<p class="small muted">Laatst bijgewerkt: ' + esc(d.updated ? longDate(d.updated) : 'nog niet') + '</p></section>';
-    h += '<div class="grid2">';
-    h += block('Vraag en voorstel', 'Wat zoeken ze, wat bieden wij', rows('deals', id, 'pitch', d.pitch, { ph: 'Kern van de vraag of het voorstel', add: 'Punt' }));
-    h += block('Stakeholders', 'Wie beslist, wie beïnvloedt', rows('deals', id, 'stakeholders', d.stakeholders, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Contact of houding' }, add: 'Stakeholder' }));
-    h += block('Open vragen en bezwaren', 'Wat staat een ja in de weg', rows('deals', id, 'open', d.open, { check: 1, ph: 'Vraag of bezwaar', extra: { k: 'owner', ph: 'Wie pakt het op' }, add: 'Punt' }));
-    h += block('Tijdlijn', 'Wat is er al gebeurd', rows('deals', id, 'timeline', d.timeline, { pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Gebeurtenis', add: 'Moment' }));
-    h += block('Prijs en scope', 'Wat ligt op tafel', rows('deals', id, 'commercial', d.commercial, { ph: 'Afspraak of voorstel', add: 'Regel' }));
-    h += linksBlock('deals', id, d);
-    h += '</div>';
-    h += todoBlock(openTodos(function (t) { return t.deal === id; }), null, null, ['deal', id]);
-    h += block('Notities en learnings', '', field('deals', id, 'notes', d.notes, 'Waarom gewonnen of verloren, wat neem je mee'));
-    h += '<button class="add danger" data-act="delitem" data-col="deals" data-id="' + esc(id) + '">Traject verwijderen</button>';
-    return h;
+    if (!d) return '<div class="card"><p class="empty">Dit traject bestaat niet (meer).</p></div>';
+    var cl = S.clients[d.client], late = d.nextDate && d.nextDate < today() && !CLOSED[d.stage];
+    return cols(
+      '<div class="card stand"><div class="k-top"><span class="lbl">Waar staan we</span><select class="st plain" aria-label="Fase" data-bind="deals|' + esc(id) + '|stage">' + STAGES.map(function (s) { return '<option' + ((d.stage || 'Lead') === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
+      field('deals', id, 'statusNote', d.statusNote, 'Stand van zaken, in één zin', 'groot') +
+      '<div class="stap"><div class="k-top"><span>Volgende stap</span>' + bindDate('deals', id, 'nextDate', d.nextDate, 'Tegen wanneer', late ? 'late' : '') + '</div>' + field('deals', id, 'next', d.next, 'Wat moet er nu gebeuren') + '</div>' +
+      '<div class="kvs">' + kv('Raming per jaar (€)', numField('deals', id, 'amount', d.amount, 'Bedrag')) + kv('Kans (%)', numField('deals', id, 'chance', d.chance, '0 tot 100')) + kv('Soort', field('deals', id, 'kind', d.kind, 'Nieuwe klant, upsell, aanbesteding')) + kv('Team', field('deals', id, 'team', d.team, 'Wie werkt mee')) +
+      kv('Bestaande klant', '<select class="kies" data-bind="deals|' + esc(id) + '|client">' + opts('clients', d.client, 'Geen') + '</select>') + '</div>' + (cl ? '<a class="lnk" href="#klant-' + esc(cl.id) + '">Open de klantfiche van ' + esc(cl.name) + '</a>' : '') + updated(d) + '</div>' +
+      rowBlock('Open vragen en bezwaren', 'wat staat een ja in de weg', 'deals', id, 'open', d, { check: 1, ph: 'Vraag of bezwaar', extra: { k: 'owner', ph: 'Wie pakt het op' }, add: 'Punt' }) +
+      rowBlock('Vraag en voorstel', 'wat zoeken ze, wat bieden wij', 'deals', id, 'pitch', d, { ph: 'Kern van de vraag of het voorstel', add: 'Punt' }) +
+      rowBlock('Prijs en scope', 'wat ligt op tafel', 'deals', id, 'commercial', d, { ph: 'Afspraak of voorstel', add: 'Regel' }),
+      todoBlock(openTodos(function (t) { return t.deal === id; }), null, null, ['deal', id]) +
+      rowBlock('Stakeholders', 'wie beslist, wie beïnvloedt', 'deals', id, 'stakeholders', d, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Contact of houding' }, add: 'Stakeholder' }) +
+      rowBlock('Tijdlijn', 'wat is er al gebeurd', 'deals', id, 'timeline', d, { log: 1, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Gebeurtenis', add: 'Moment' }) +
+      linksBlock('deals', id, d) + notesBlock('deals', id, d, 'Notities en learnings', 'Waarom gewonnen of verloren, wat neem je mee') + delButton('deals', id, 'Traject verwijderen'));
   }
 
   /* ---- beheer ---- */
   function vBeheer() {
-    var as = list('areas').sort(function (a, b) { return (a.order || 99) - (b.order || 99) || byName(a, b); }), td = today();
-    var h = '<div class="block-head"><p class="muted">Admin en financieel beheer: per domein de routines, deadlines en open punten.</p><button class="add" data-act="newarea">+ Nieuw domein</button></div>';
-    if (!as.length) return h + '<p class="empty">Nog geen domeinen.</p>';
-    var dls = []; as.forEach(function (a) { (a.deadlines || []).forEach(function (x) { if (!x.done && x.date && x.t) dls.push({ a: a, x: x }); }); });
-    dls.sort(function (p, q) { return p.x.date < q.x.date ? -1 : 1; });
-    var rts = []; as.forEach(function (a) { (a.routines || []).forEach(function (x) { if (x.t) rts.push({ a: a, x: x }); }); });
-    h += '<div class="cols"><section class="block"><h2>Deadlines</h2>' + (dls.length ? '<div class="bd-table"><table><thead><tr><th>Wanneer</th><th>Wat</th><th>Domein</th></tr></thead><tbody>' + dls.slice(0, 12).map(function (p) { var late = p.x.date < td; return '<tr><td style="white-space:nowrap' + (late ? ';color:var(--bad);font-weight:600' : '') + '">' + esc(shortDate(p.x.date)) + (late ? ' · te laat' : '') + '</td><td>' + esc(p.x.t) + '</td><td><a href="#domein-' + esc(p.a.id) + '">' + esc(p.a.name) + '</a></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="empty">Geen open deadlines.</p>') + '</section>' +
-      '<section class="panel soft"><h3>Vaste routines</h3>' + (rts.length ? '<div class="agenda">' + rts.map(function (p) { return '<div style="grid-template-columns:110px minmax(0,1fr)"><time>' + esc(p.x.when || '') + '</time><span>' + esc(p.x.t) + '</span></div>'; }).join('') + '</div>' : '<p class="empty">Nog geen routines.</p>') + '</section></div>';
-    h += '<div class="cards">' + as.map(function (a) {
+    var as = list('areas').sort(function (a, b) { return (a.order || 99) - (b.order || 99) || byName(a, b); }), td = today(), nieuw = '<button class="lnk" data-act="newarea">Nieuw domein</button>';
+    if (!as.length) return '<div class="card"><p class="empty">Nog geen domeinen.</p>' + nieuw + '</div>';
+    var h = '<div class="ctl"><p class="small">Routines, deadlines en open punten per domein</p>' + nieuw + '</div><div class="cards">' + as.map(function (a) {
       var op = (a.points || []).filter(function (x) { return !x.done && x.t; }).length, nt = openTodos(function (t) { return t.area === a.id; }).length;
       var nx = (a.deadlines || []).filter(function (x) { return !x.done && x.date && x.t; }).sort(function (p, q) { return p.date < q.date ? -1 : 1; })[0];
-      return '<a class="card" href="#domein-' + esc(a.id) + '"><h3><span>' + esc(a.name) + '</span>' + pill(a.status) + '</h3><p class="small">' + esc(a.statusNote || '') + '</p>' +
-        (nx ? '<p class="small muted"><b>Eerstvolgende:</b> ' + esc(shortDate(nx.date) + ': ' + nx.t) + '</p>' : '') +
-        '<div class="facts">' + (op ? '<span class="chip">' + op + ' open punt' + (op === 1 ? '' : 'en') + '</span>' : '') + (nt ? '<span class="chip">' + nt + ' to do' + (nt === 1 ? '' : "'s") + '</span>' : '') + '</div></a>';
+      return '<a class="card kaart" href="#domein-' + esc(a.id) + '"><div class="k-top"><h3>' + esc(a.name) + '</h3>' + pill(a.status) + '</div>' + (a.statusNote ? '<p>' + esc(a.statusNote) + '</p>' : '') +
+        (nx ? '<p class="small"><b>' + (nx.date < td ? 'Te laat, ' : '') + esc(shortDate(nx.date)) + '</b> ' + esc(nx.t) + '</p>' : '') + feet([[op, op === 1 ? 'open punt' : 'open punten'], [nt, nt === 1 ? 'to do' : "to do's"]]) + '</a>';
     }).join('') + '</div>';
-    return h;
+    var dls = deadlines(), rts = []; as.forEach(function (a) { (a.routines || []).forEach(function (x) { if (x.t) rts.push(x); }); });
+    return h + cols(
+      block('Deadlines', dls.length + ' open', dls.length ? dls.map(function (p) { return lineLink('#domein-' + p.a.id, p.x.t, when(p.x.date), p.a.name); }).join('') : '<p class="empty">Geen open deadlines.</p>', 1),
+      block('Vaste routines', '', rts.length ? rts.map(function (x) { return '<div class="ln rt"><span class="ln-t"><b>' + esc(x.t) + '</b><span>' + esc(x.when || '') + '</span></span></div>'; }).join('') : '<p class="empty">Nog geen routines.</p>', 1));
   }
   function vArea(id) {
     var a = S.areas[id];
-    if (!a) return '<a class="back" href="#beheer">← Beheer</a><p class="empty">Dit domein bestaat niet (meer).</p>';
-    var h = '<a class="back" href="#beheer">← Beheer</a>';
-    h += '<section class="panel soft"><div class="fiche-top">' +
-      '<label class="kv"><span>Status</span><select class="f" data-bind="areas|' + esc(id) + '|status">' + Object.keys(STATUS).map(function (k) { return '<option value="' + k + '"' + ((a.status || 'groen') === k ? ' selected' : '') + '>' + STATUS[k].w + '</option>'; }).join('') + '</select></label>' +
-      '<label class="kv"><span>Met wie</span>' + field('areas', id, 'team', a.team, 'Wie voert uit, wie beslist') + '</label></div>' +
-      '<label class="kv"><span>Waar staan we, in één zin</span>' + field('areas', id, 'statusNote', a.statusNote, 'Stand van zaken') + '</label>' +
-      '<p class="small muted">Laatst bijgewerkt: ' + esc(a.updated ? longDate(a.updated) : 'nog niet') + '</p></section>';
-    h += '<div class="grid2">';
-    h += block('Vaste routines', 'Wat komt altijd terug', rows('areas', id, 'routines', a.routines, { pre: { k: 'when', ph: 'Wanneer' }, ph: 'Wat', add: 'Routine' }));
-    h += block('Deadlines', 'Met datum', rows('areas', id, 'deadlines', a.deadlines, { check: 1, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat moet af', add: 'Deadline' }));
-    h += block('Open punten', 'Wat loopt er', rows('areas', id, 'points', a.points, { check: 1, ph: 'Open punt', extra: { k: 'owner', ph: 'Wie' }, add: 'Punt' }));
-    h += block('Kerncijfers', 'Om te onthouden', rows('areas', id, 'figures', a.figures, { ph: 'Cijfer of feit', extra: { k: 'n', ph: 'Bron of datum' }, add: 'Cijfer' }));
-    h += block('Beslissingen en afspraken', '', rows('areas', id, 'decisions', a.decisions, { ph: 'Afspraak', extra: { k: 'n', ph: 'Wanneer, met wie' }, add: 'Afspraak' }));
-    h += block('Contacten', 'Wie voor wat', rows('areas', id, 'stakeholders', a.stakeholders, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Waarvoor' }, add: 'Contact' }));
-    h += '</div>';
-    h += linksBlock('areas', id, a);
-    h += todoBlock(openTodos(function (t) { return t.area === id; }), null, null, ['area', id]);
-    h += block('Notities', '', field('areas', id, 'notes', a.notes, 'Vrije notities'));
-    h += '<button class="add danger" data-act="delitem" data-col="areas" data-id="' + esc(id) + '">Domein verwijderen</button>';
-    return h;
+    if (!a) return '<div class="card"><p class="empty">Dit domein bestaat niet (meer).</p></div>';
+    return cols(
+      '<div class="card stand"><div class="k-top"><span class="lbl">Waar staan we</span>' + statusSelect('areas', id, a) + '</div>' + field('areas', id, 'statusNote', a.statusNote, 'Stand van zaken, in één zin', 'groot') + kv('Met wie', field('areas', id, 'team', a.team, 'Wie voert uit, wie beslist')) + updated(a) + '</div>' +
+      rowBlock('Deadlines', 'met datum', 'areas', id, 'deadlines', a, { check: 1, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat moet af', add: 'Deadline' }) +
+      rowBlock('Open punten', 'wat loopt er', 'areas', id, 'points', a, { check: 1, ph: 'Open punt', extra: { k: 'owner', ph: 'Wie' }, add: 'Punt' }) +
+      rowBlock('Kerncijfers', 'om te onthouden', 'areas', id, 'figures', a, { ph: 'Cijfer of feit', extra: { k: 'n', ph: 'Bron of datum' }, add: 'Cijfer' }),
+      todoBlock(openTodos(function (t) { return t.area === id; }), null, null, ['area', id]) +
+      rowBlock('Vaste routines', 'wat komt altijd terug', 'areas', id, 'routines', a, { pre: { k: 'when', ph: 'Wanneer' }, ph: 'Wat', add: 'Routine' }) +
+      rowBlock('Beslissingen en afspraken', '', 'areas', id, 'decisions', a, { ph: 'Afspraak', extra: { k: 'n', ph: 'Wanneer, met wie' }, add: 'Afspraak' }) +
+      rowBlock('Contacten', 'wie voor wat', 'areas', id, 'stakeholders', a, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Waarvoor' }, add: 'Contact' }) +
+      linksBlock('areas', id, a) + notesBlock('areas', id, a) + delButton('areas', id, 'Domein verwijderen'));
   }
 
   /* ---- gegevens ---- */
   function vData() {
     var n = function (c) { return Object.keys(S[c]).length; };
     var where = mode === 'vault' ? 'In je private GitHub-repo ' + esc(dcfg(V.cfg).owner + '/' + dcfg(V.cfg).repo) + ', één bestand per item. Dat is de hoofdbron. Elke wijziging wordt na een paar seconden bewaard en is daarna op al je toestellen zichtbaar.' : mode === 'db' ? 'In Claude, bij dit artifact. Alleen jij als eigenaar kan de gegevens lezen en wijzigen, ook als je de pagina deelt.' : 'In deze browser (localStorage). Wis je je browsergegevens, dan zijn ze weg: maak geregeld een kopie.';
-    return (mode === 'vault' ? vaultPanel() : '') + '<section class="block"><h2>Waar staan je gegevens?</h2><p>' + where + '</p><p class="muted">' + n('clients') + ' klanten, ' + n('people') + ' teamleden, ' + n('deals') + ' salestrajecten, ' + n('areas') + ' beheerdomeinen, ' + n('todos') + ' to do\'s, ' + n('days') + ' agendadagen.</p></section>' +
-      '<section class="block"><h2>Kopie maken</h2><p class="muted">Alle gegevens als tekst. Bewaar ze op een veilige plek: er staan persoonlijke notities over collega\'s in.</p><div><button class="bd-btn secondary" data-act="export">Toon en kopieer</button></div><textarea class="big" id="exp" readonly hidden aria-label="Kopie van de gegevens"></textarea></section>' +
-      '<section class="block"><h2>Gegevens laden</h2><p class="muted">Plak een eerder gemaakte kopie. Bestaande fiches met dezelfde naam worden overschreven, de rest blijft staan.</p><textarea class="big" id="imp" placeholder="Plak hier de kopie" aria-label="Kopie om te laden"></textarea><div><button class="bd-btn secondary" data-act="import">Laden</button></div></section>' +
-      '<section class="block"><h2>Opruimen</h2><p class="muted">Verwijdert afgewerkte to do\'s ouder dan 30 dagen.</p><div><button class="bd-btn secondary" data-act="clean">Opruimen</button></div></section>';
+    return (mode === 'vault' ? vaultPanel() : '') + '<section class="card vorm"><h2>Waar staan je gegevens?</h2><p>' + where + '</p><p class="muted">' + n('clients') + ' klanten, ' + n('people') + ' teamleden, ' + n('deals') + ' salestrajecten, ' + n('areas') + ' beheerdomeinen, ' + n('todos') + ' to do\'s, ' + n('days') + ' agendadagen.</p></section>' +
+      '<section class="card vorm"><h2>Kopie maken</h2><p class="muted">Alle gegevens als tekst. Bewaar ze op een veilige plek: er staan persoonlijke notities over collega\'s in.</p><div><button class="btn secondary" data-act="export">Toon en kopieer</button></div><textarea class="big" id="exp" readonly hidden aria-label="Kopie van de gegevens"></textarea></section>' +
+      '<section class="card vorm"><h2>Gegevens laden</h2><p class="muted">Plak een eerder gemaakte kopie. Bestaande fiches met dezelfde naam worden overschreven, de rest blijft staan.</p><textarea class="big" id="imp" placeholder="Plak hier de kopie" aria-label="Kopie om te laden"></textarea><div><button class="btn secondary" data-act="import">Laden</button></div></section>' +
+      '<section class="card vorm"><h2>Opruimen</h2><p class="muted">Verwijdert afgewerkte to do\'s ouder dan 30 dagen.</p><div><button class="btn secondary" data-act="clean">Opruimen</button></div></section>';
   }
 
   /* ---------- gebeurtenissen ---------- */
@@ -504,8 +545,12 @@
     var b = t.dataset.bind.split('|'), o = own(b[0], b[1]); if (!o) return;
     setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistSoon(b[0], b[1]);
   });
+  // Een leeg tweede veld van een rij verschijnt pas als je in de rij staat; meet het dan opnieuw op.
+  main.addEventListener('focusin', function (e) { var w = e.target.closest('.row'); if (w) Array.prototype.forEach.call(w.querySelectorAll('textarea.f'), grow); });
+  main.addEventListener('click', function (e) { if (e.target.type === 'date' && e.target.showPicker) try { e.target.showPicker(); } catch (er) {} });
   main.addEventListener('change', function (e) {
     var t = e.target, b, o;
+    if (t.type === 'date' && t.closest('.dt')) t.closest('.dt').firstElementChild.textContent = dateText(t.value);
     if (t.dataset.bind) { b = t.dataset.bind.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistNow(b[0], b[1]); if (t.tagName === 'SELECT' || t.type === 'date') { pendingRender = false; setTimeout(render, 0); } return; }
     if (t.dataset.check) { b = t.dataset.check.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.checked); if (b[0] === 'todos') o.doneAt = t.checked ? today() : ''; touch(b[0], o); persistNow(b[0], b[1]); render(); return; }
     if (t.dataset.team) { b = t.dataset.team.split('|'); o = own('clients', b[0]); if (!o) return; o.team = (o.team || []).filter(function (x) { return x !== b[1]; }); if (t.checked) o.team.push(b[1]); touch('clients', o); persistNow('clients', b[0]); }
@@ -520,17 +565,16 @@
   main.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'); if (!t) return; var a = t.dataset.act, o, id;
     if (a === 'filter') { filter = t.dataset.k; render(); }
-    else if (a === 'jump') { var sec = document.getElementById(t.dataset.k); if (sec) sec.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
+    else if (a === 'more') { opened[t.dataset.k] = 1; render(); }
     else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); render(); } }
     else if (a === 'lock') { try { localStorage.removeItem(KLS); } catch (er) {} location.reload(); }
     else if (a === 'demo') { startLocal(); }
     else if (a === 'top') { o = own('todos', t.dataset.id); if (o) { o.top = !o.top; persistNow('todos', o.id); render(); } }
     else if (a === 'deltodo') { delete S.todos[t.dataset.id]; persistNow('todos', t.dataset.id); render(); }
-    else if (a === 'addrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; if (!Array.isArray(o[t.dataset.key])) o[t.dataset.key] = []; var row = {}; if (t.dataset.key === 'werven') row.kind = 'werf'; if (t.dataset.key === 'feedback') { row.date = today(); o[t.dataset.key].unshift(row); focusAfter = '[data-bind="' + t.dataset.col + '|' + t.dataset.id + '|feedback.0.t"]'; } else { o[t.dataset.key].push(row); focusAfter = '[data-bind^="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.' + (o[t.dataset.key].length - 1) + '."]'; } touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
+    else if (a === 'addrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; if (!Array.isArray(o[t.dataset.key])) o[t.dataset.key] = []; var row = {}; if (t.dataset.key === 'werven') row.kind = 'werf'; if (t.dataset.key === 'feedback' || t.dataset.key === 'recent') { row.date = today(); o[t.dataset.key].unshift(row); focusAfter = '[data-bind="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.0.t"]'; } else { o[t.dataset.key].push(row); focusAfter = '[data-bind^="' + t.dataset.col + '|' + t.dataset.id + '|' + t.dataset.key + '.' + (o[t.dataset.key].length - 1) + '."]:not([type=date])'; } touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
     else if (a === 'delrow') { o = own(t.dataset.col, t.dataset.id); if (!o) return; o[t.dataset.key].splice(+t.dataset.i, 1); touch(t.dataset.col, o); persistNow(t.dataset.col, t.dataset.id); render(); }
     else if (a === 'newclient' || a === 'newperson') { var col = a === 'newclient' ? 'clients' : 'people'; id = uid(a === 'newclient' ? 'k' : 'p'); S[col][id] = { id: id, name: a === 'newclient' ? 'Nieuwe klant' : 'Nieuw teamlid', status: 'groen', updated: today() }; persistNow(col, id); location.hash = (a === 'newclient' ? '#klant-' : '#persoon-') + id; setTimeout(rename, 50, col, id); }
     else if (a === 'newdeal' || a === 'newarea') { var c2 = a === 'newdeal' ? 'deals' : 'areas'; id = uid(a === 'newdeal' ? 'd' : 'a'); S[c2][id] = a === 'newdeal' ? { id: id, name: 'Nieuw traject', stage: 'Lead', updated: today() } : { id: id, name: 'Nieuw domein', status: 'groen', updated: today() }; persistNow(c2, id); location.hash = (a === 'newdeal' ? '#deal-' : '#domein-') + id; setTimeout(rename, 50, c2, id); }
-    else if (a === 'sfilter') { sfilter = t.dataset.k; render(); }
     else if (a === 'delitem') { if (t.dataset.sure) { delete S[t.dataset.col][t.dataset.id]; persistNow(t.dataset.col, t.dataset.id); location.hash = { clients: '#klanten', people: '#circle', deals: '#sales', areas: '#beheer' }[t.dataset.col]; } else { t.dataset.sure = 1; t.textContent = 'Zeker? Klik nog een keer om te verwijderen'; } }
     else if (a === 'export') { var x = document.getElementById('exp'); x.hidden = false; x.value = JSON.stringify(S, null, 1); x.select(); try { navigator.clipboard.writeText(x.value).then(function () { toast('Gekopieerd'); }, function () { toast('Selecteer en kopieer de tekst zelf'); }); } catch (er) { toast('Selecteer en kopieer de tekst zelf'); } }
     else if (a === 'import') { try { var j = JSON.parse(document.getElementById('imp').value); var k = 0; COLS.forEach(function (c) { Object.keys(j[c] || {}).forEach(function (i) { var v = j[c][i]; v.id = i; S[c][i] = v; persistNow(c, i); k++; }); }); toast(k + ' items geladen'); render(); } catch (er) { toast('Dit is geen geldige kopie'); } }
@@ -540,7 +584,7 @@
   function rename(col, id) {
     var h1 = document.getElementById('pagetitle'), o = S[col][id]; if (!o) return;
     var inp = document.createElement('input'); inp.value = o.name; inp.setAttribute('aria-label', 'Naam');
-    inp.style.cssText = 'font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid #A2D2E1;width:100%;outline:0;letter-spacing:inherit';
+    inp.style.cssText = 'font:inherit;color:inherit;background:transparent;border:0;border-bottom:2px solid var(--link);width:100%;outline:0;letter-spacing:inherit';
     h1.textContent = ''; h1.appendChild(inp); inp.focus(); inp.select();
     var done = function () { var v = inp.value.trim(); var x = own(col, id); if (x && v) { x.name = v; persistNow(col, id); } render(); };
     inp.addEventListener('blur', done); inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
@@ -629,7 +673,7 @@
   }
   function allKeys(data) { var ks = []; COLS.forEach(function (col) { Object.keys(data[col] || {}).forEach(function (id) { ks.push(col + '/' + id); }); }); return ks; }
   function plain() { var o = {}; COLS.forEach(function (c) { o[c] = S[c]; }); return o; }
-  function setStatus(s) { vstatus = s; var e = document.getElementById('eyebrow'); if (e) e.textContent = 'Cockpit · ' + longDate(today()) + (s ? ' · ' + s : ''); }
+  function setStatus(s) { vstatus = s; eyebrow(); }
   function vaultSoon() { setStatus('bewaren…'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
   function vaultSave() {
     if (!V) return; if (vsaving) { vagain = true; return; }
@@ -698,7 +742,7 @@
   function guessRepo() { var m = /^([^.]+)\.github\.io$/.exec(location.hostname), seg = location.pathname.split('/').filter(Boolean)[0] || ''; return { owner: m ? m[1] : '', repo: m ? (seg || m[1] + '.github.io') : '' }; }
   // Tokenveld als gewoon tekstveld: wachtwoordbeheerders kapen anders het plakken.
   var TOKX = 'autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"';
-  var pasteBtn = '<div><button class="add" type="button" data-act="pastetoken">Plak token van klembord</button></div>';
+  var pasteBtn = '<div><button class="btn secondary" type="button" data-act="pastetoken">Plak token van klembord</button></div>';
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-act="pastetoken"]'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
@@ -708,26 +752,26 @@
   }, true);
   function inp(name, label, type, val, ph, extra) { return '<label class="kv"><span>' + label + '</span><input class="lockin" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '" ' + (extra || '') + '></label>'; }
   function vLock() {
-    return '<form class="lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan in je private GitHub-repo. Je wachtwoord ontgrendelt de toegang.</p>' +
+    return '<form class="card lock" data-form="unlock"><h2>Cockpit ontgrendelen</h2><p class="muted">Je gegevens staan in je private GitHub-repo. Je wachtwoord ontgrendelt de toegang.</p>' +
       inp('pw', 'Wachtwoord', 'password', '', '', 'autocomplete="current-password" required autofocus') +
       '<label class="chk"><input type="checkbox" name="remember"> Onthoud op dit toestel</label>' +
       '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
-      '<div><button class="bd-btn" type="submit" data-label="Ontgrendel">Ontgrendel</button></div></form>';
+      '<div><button class="btn" type="submit" data-label="Ontgrendel">Ontgrendel</button></div></form>';
   }
   function vSetup() {
     var g = guessRepo();
-    return '<form class="lock" data-form="setup"><h2>Kluis instellen</h2><p class="muted">Eenmalig. Daarna volstaat je wachtwoord, op elk toestel.</p>' +
+    return '<form class="card lock" data-form="setup"><h2>Kluis instellen</h2><p class="muted">Eenmalig. Daarna volstaat je wachtwoord, op elk toestel.</p>' +
       inp('pw', 'Kies een wachtwoord', 'password', '', 'Minstens 14 tekens, liefst een zin', 'autocomplete="new-password" required minlength="14"') +
       inp('pw2', 'Herhaal het wachtwoord', 'password', '', '', 'autocomplete="new-password" required') +
       inp('token', 'GitHub-token', 'text', '', 'github_pat_…', TOKX + ' required') + pasteBtn +
       '<p class="small muted">Maak op GitHub een fine-grained token dat alleen de repo van de site en je private gegevensrepo mag gebruiken, met Contents op "Read and write". Het token wordt versleuteld bewaard.</p>' +
-      '<div class="fiche-top">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo van de site', 'text', g.repo, '', 'required') + '</div>' +
+      '<div class="kvs">' + inp('owner', 'Account', 'text', g.owner, '', 'required') + inp('repo', 'Repo van de site', 'text', g.repo, '', 'required') + '</div>' +
       inp('dataRepo', 'Private repo voor je gegevens', 'text', 'cockpit-data', '', 'required') +
       '<label class="kv"><span>Bestaande gegevens (optioneel)</span><textarea class="big" name="data" placeholder="Plak hier de kopie uit Gegevens van je huidige cockpit"></textarea></label>' +
       '<p class="danger lockmsg"' + (lockMsg ? '' : ' hidden') + '>' + esc(lockMsg) + '</p>' +
-      '<div><button class="bd-btn" type="submit" data-label="Kluis aanmaken">Kluis aanmaken</button></div>' +
+      '<div><button class="btn" type="submit" data-label="Kluis aanmaken">Kluis aanmaken</button></div>' +
       '<p class="small muted">Vergeet je het wachtwoord, dan zijn de gegevens niet meer te lezen. Er is geen herstel.</p>' +
-      '<div><button class="add" type="button" data-act="demo">Eerst rondkijken met voorbeelddata</button></div></form>';
+      '<div><button class="btn secondary" type="button" data-act="demo">Eerst rondkijken met voorbeelddata</button></div></form>';
   }
   function writeHeader(cfg, key, salt, mainBranch) {
     return seal(key, te.encode(JSON.stringify(cfg))).then(function (s) {
@@ -779,16 +823,29 @@
     }
   }
   function vaultPanel() {
-    return '<section class="block"><h2>Kluis</h2><p class="muted">Gegevens in ' + esc(dcfg(V.cfg).owner + '/' + dcfg(V.cfg).repo) + '. Status: ' + esc(vstatus || 'bewaard') + '.</p>' +
-      '<div><button class="bd-btn secondary" data-act="lock">Vergrendel dit toestel</button></div>' +
+    return '<section class="card vorm"><h2>Kluis</h2><p class="muted">Gegevens in ' + esc(dcfg(V.cfg).owner + '/' + dcfg(V.cfg).repo) + '. Status: ' + esc(vstatus || 'bewaard') + '.</p>' +
+      '<div><button class="btn secondary" data-act="lock">Vergrendel dit toestel</button></div>' +
       '<form class="lock" data-form="rekey" style="margin:8px 0 0"><h3>Wachtwoord of token vervangen</h3>' +
       inp('pw', 'Nieuw wachtwoord', 'password', '', 'Leeg laten om te behouden', 'autocomplete="new-password"') + inp('pw2', 'Herhaal', 'password', '', '', 'autocomplete="new-password"') +
       inp('token', 'Nieuw GitHub-token', 'text', '', 'Leeg laten om te behouden', TOKX) + pasteBtn +
-      '<div><button class="bd-btn secondary" type="submit">Vervangen</button></div></form></section>';
+      '<div><button class="btn secondary" type="submit">Vervangen</button></div></form></section>';
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') vaultCheck(); else if (V && Object.keys(vdirty).length) vaultSave(); });
   setInterval(vaultCheck, 90000);
   window.addEventListener('beforeunload', function (e) { if (V && (vsaving || Object.keys(vdirty).length)) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---------- weergave: thema en kleuren, onthouden op dit toestel ---------- */
+  (function () {
+    var R = document.documentElement, sheet = document.getElementById('setp'), scrim = document.getElementById('scrim'), btn = document.getElementById('setb');
+    function get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function set(k, attr, v) { if (v) R.setAttribute(attr, v); else R.removeAttribute(attr); try { localStorage.setItem(k, v); } catch (e) {} mark(); }
+    function mark() { Array.prototype.forEach.call(sheet.querySelectorAll('button[data-t]'), function (b) { b.setAttribute('aria-pressed', b.dataset.t === get('cockpit-theme')); }); Array.prototype.forEach.call(sheet.querySelectorAll('button[data-c]'), function (b) { b.setAttribute('aria-pressed', b.dataset.c === get('cockpit-pal')); }); }
+    function show(o) { sheet.classList.toggle('on', o); scrim.hidden = !o; btn.setAttribute('aria-expanded', o); if (o) sheet.querySelector('button').focus(); }
+    sheet.addEventListener('click', function (e) { var b = e.target.closest('button,a'); if (!b) return; if (b.dataset.t != null) set('cockpit-theme', 'data-theme', b.dataset.t); else if (b.dataset.c != null) set('cockpit-pal', 'data-pal', b.dataset.c); else show(false); });
+    btn.addEventListener('click', function () { show(!sheet.classList.contains('on')); }); scrim.addEventListener('click', function () { show(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheet.classList.contains('on')) { show(false); btn.focus(); } });
+    mark();
+  })();
 
   /* ---------- start ---------- */
   render();
