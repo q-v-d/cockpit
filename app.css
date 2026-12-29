@@ -150,23 +150,20 @@ input[type=number].f{-moz-appearance:textfield;appearance:textfield}input[type=n
 .tgl{position:relative;cursor:pointer}.tgl input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}.tgl span{display:flex;align-items:center;height:36px;padding:0 14px;border-radius:999px;background:var(--bg);font-size:.86rem;font-weight:600}.tgl input:checked+span{background:var(--ink);color:var(--panel)}.tgl input:focus-visible+span{outline:2px solid var(--link);outline-offset:1px}
 :root[data-theme="light"] :is(.quick input[type=text],.lockin,.opts .dt,.kies,.tgl input:not(:checked)+span,.big){background-color:#E3E8EC}
 
-/* laadscherm: een metertje waarvan de naald heen en weer zwaait */
+/* laadscherm: een metertje dat toont hoever het laden staat (--p van 0 tot 1, zie stap() in app.js) */
 body.laden :is(.tabbar,.hd,.sub){display:none}
 body.laden .wrap{min-height:100vh;min-height:100dvh;max-width:none;display:grid;align-content:center;padding:20px 16px}
 .laad{display:grid;justify-items:center;animation:laad-in .4s .12s ease-out both}.laad span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .laad svg{width:112px;height:auto;fill:none;stroke-width:5;stroke-linecap:round;overflow:visible}
-.l-baan{stroke:var(--track)}.l-boog{stroke:var(--c1);stroke-dasharray:100 200;stroke-dashoffset:50;animation:laad-boog 1.3s cubic-bezier(.65,0,.35,1) infinite alternate}
-.l-naald{stroke:var(--ink);stroke-width:3.4;transform-box:view-box;transform-origin:32px 42px;transform:rotate(90deg);animation:laad-naald 1.3s cubic-bezier(.65,0,.35,1) infinite alternate}.laad circle{fill:var(--ink)}
+.l-baan{stroke:var(--track)}.l-boog{stroke:var(--c1);stroke-dasharray:100 200;stroke-dashoffset:calc(100 - 100*var(--p,0));transition:stroke-dashoffset var(--d,.2s) linear}
+.l-naald{stroke:var(--ink);stroke-width:3.4;transform-box:view-box;transform-origin:32px 42px;transform:rotate(calc(180deg*var(--p,0)));transition:transform var(--d,.2s) linear}.laad circle{fill:var(--ink)}
 .binnen :is(#main,.hd,.sub){animation:laad-binnen .45s cubic-bezier(.2,.7,.3,1)}.binnen .tabbar{animation:laad-in .45s ease-out}
 /* hetzelfde metertje in het klein: in een knop en naast de datum */
 .meter{display:inline-grid;place-items:center;vertical-align:middle}.meter svg{height:20px;width:auto;fill:none;stroke-width:6;stroke-linecap:round;overflow:visible}.meter>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .meter .l-naald{stroke-width:4.5}.meter circle{fill:var(--ink)}#eyebrow .meter{height:1.35em;justify-items:start}#eyebrow .meter svg{height:15px}
 .btn:not(.secondary) .meter .l-baan{stroke:rgba(255,255,255,.35)}.btn:not(.secondary) .meter :is(.l-boog,.l-naald){stroke:#fff}.btn:not(.secondary) .meter circle{fill:#fff}.btn:has(.meter):disabled{opacity:1}
-@media (prefers-reduced-motion:reduce){.meter svg{display:none}.meter>span{position:static;width:auto;height:auto;clip-path:none}}
 @keyframes laad-in{from{opacity:0}}
 @keyframes laad-binnen{from{opacity:0;translate:0 10px}}
-@keyframes laad-boog{from{stroke-dashoffset:92}to{stroke-dashoffset:8}}
-@keyframes laad-naald{from{transform:rotate(14.4deg)}to{transform:rotate(165.6deg)}}
 
 /* afvinken: vinkje, ring en doorstreping; het dichtschuiven zit in vink() in app.js */
 .ck{transition:background-color .2s,border-color .2s}
