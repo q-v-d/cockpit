@@ -207,13 +207,14 @@
   function todoRows(l) { return l.map(function (t) { return todoRow(t); }).join(''); }
   function sortTodos(a, b) { return (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.order || 0) - (b.order || 0) || String(a.id).localeCompare(String(b.id)); }
   function opts(col, sel, empty) { return '<option value="">' + empty + '</option>' + list(col).sort(byName).map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join(''); }
-  function quickAdd(client, person, extra) {
+  function quickAdd(client, person, extra, pre) {
+    pre = pre || {};
     return '<form class="quick" data-form="todo"><input type="text" name="title" placeholder="Nieuwe to do" aria-label="Nieuwe to do" autocomplete="off"><button class="plus" type="submit" aria-label="Toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
       '<div class="opts">' +
       dateField('name="date"', today(), 'Datum') +
       '<label class="tgl"><input type="checkbox" name="top"><span>Top 3</span></label>' +
-      (extra ? '<input type="hidden" name="client" value=""><input type="hidden" name="person" value="">' : '') + (extra ? '' : client ? '<input type="hidden" name="client" value="' + esc(client) + '">' : '<select class="kies" name="client" aria-label="Klant">' + opts('clients', '', 'Geen klant') + '</select>') +
-      (extra ? '' : person ? '<input type="hidden" name="person" value="' + esc(person) + '">' : '<select class="kies" name="person" aria-label="Teamlid">' + opts('people', '', 'Geen teamlid') + '</select>') +
+      (extra ? '<input type="hidden" name="client" value=""><input type="hidden" name="person" value="">' : '') + (extra ? '' : client ? '<input type="hidden" name="client" value="' + esc(client) + '">' : '<select class="kies" name="client" aria-label="Klant">' + opts('clients', pre.client, 'Koppel aan klant') + '</select>') +
+      (extra ? '' : person ? '<input type="hidden" name="person" value="' + esc(person) + '">' : '<select class="kies" name="person" aria-label="Teamlid">' + opts('people', pre.person, 'Koppel aan teamlid') + '</select>') +
       (extra ? '<input type="hidden" name="' + extra[0] + '" value="' + esc(extra[1]) + '">' : '') + '</div></form>';
   }
   function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? todoRows(items.sort(sortTodos)) : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra), 1); }
@@ -272,15 +273,23 @@
     if (stale.length) b += block('Lang niet bijgewerkt', 'ouder dan 14 dagen', '<div class="tags">' + stale.map(function (c) { return '<a class="tag" href="#klant-' + esc(c.id) + '">' + esc(c.name) + '</a>'; }).join('') + '</div>');
     return cols(a, b);
   }
+  // Filter op klant en teamlid. Een to do van een salestraject telt mee bij de klant van dat traject.
+  var tf = { client: '', person: '' };
+  function tfMatch(t) { var d = S.deals[t.deal]; return (!tf.client || t.client === tf.client || !!d && d.client === tf.client) && (!tf.person || t.person === tf.person); }
   function vTaken(open, due, done) {
+    if (!S.clients[tf.client]) tf.client = ''; if (!S.people[tf.person]) tf.person = '';
+    var on = tf.client || tf.person;
+    open = open.filter(tfMatch); due = due.filter(tfMatch); done = done.filter(tfMatch);
+    var bar = '<div class="tfil"><select class="kies' + (tf.client ? ' aan' : '') + '" data-tf="client" aria-label="Filter op klant">' + opts('clients', tf.client, 'Alle klanten') + '</select><select class="kies' + (tf.person ? ' aan' : '') + '" data-tf="person" aria-label="Filter op teamlid">' + opts('people', tf.person, 'Alle teamleden') + '</select>' +
+      (on ? '<span class="small">' + open.length + ' open</span><button class="lnk" data-act="tfwis">Filter wissen</button>' : '') + '</div>';
     var td = today(), late = due.filter(function (t) { return t.date && t.date < td; }), now = due.filter(function (t) { return !t.date || t.date >= td; }), later = open.filter(function (t) { return t.date && t.date > td; });
-    var a = '<section class="blk"><div class="group">' + quickAdd() + '</div></section>' + block('Vandaag', now.length + ' open', now.length ? todoRows(now) : '<p class="empty">Niets anders voor vandaag.</p>', 1);
+    var a = '<section class="blk"><div class="group">' + quickAdd('', '', null, tf) + '</div></section>' + block('Vandaag', now.length + ' open', now.length ? todoRows(now) : '<p class="empty">Niets voor vandaag.</p>', 1);
     if (late.length) a += block('Over tijd', late.length + ' open', todoRows(late), 1);
     if (done.length) a += block('Klaar vandaag', String(done.length), todoRows(done), 1);
     var b = '', cur = '', buf = [];
     var flush = function () { if (buf.length) b += block(esc(longDate(cur).replace(/ \d{4}$/, '')), String(buf.length), todoRows(buf), 1); buf = []; };
     later.forEach(function (t) { if (t.date !== cur) { flush(); cur = t.date; } buf.push(t); }); flush();
-    return cols(a, b || block('Later', '', '<p class="empty">Nog niets gepland.</p>'));
+    return bar + cols(a, b || block('Later', '', '<p class="empty">Nog niets gepland.</p>'));
   }
   function vMails(day, mails, mo) {
     var td = today();
@@ -551,6 +560,7 @@
   main.addEventListener('change', function (e) {
     var t = e.target, b, o;
     if (t.type === 'date' && t.closest('.dt')) t.closest('.dt').firstElementChild.textContent = dateText(t.value);
+    if (t.dataset.tf) { tf[t.dataset.tf] = t.value; focusAfter = '[data-tf=' + t.dataset.tf + ']'; pendingRender = false; setTimeout(render, 0); return; }
     if (t.dataset.bind) { b = t.dataset.bind.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistNow(b[0], b[1]); if (t.tagName === 'SELECT' || t.type === 'date') { pendingRender = false; setTimeout(render, 0); } return; }
     if (t.dataset.check) { b = t.dataset.check.split('|'); o = own(b[0], b[1]); if (!o) return; setPath(o, b[2], t.checked); if (b[0] === 'todos') o.doneAt = t.checked ? today() : ''; touch(b[0], o); persistNow(b[0], b[1]); render(); return; }
     if (t.dataset.team) { b = t.dataset.team.split('|'); o = own('clients', b[0]); if (!o) return; o.team = (o.team || []).filter(function (x) { return x !== b[1]; }); if (t.checked) o.team.push(b[1]); touch('clients', o); persistNow('clients', b[0]); }
@@ -564,7 +574,8 @@
   });
   main.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'); if (!t) return; var a = t.dataset.act, o, id;
-    if (a === 'filter') { filter = t.dataset.k; render(); }
+    if (a === 'tfwis') { tf.client = tf.person = ''; render(); }
+    else if (a === 'filter') { filter = t.dataset.k; render(); }
     else if (a === 'more') { opened[t.dataset.k] = 1; render(); }
     else if (a === 'mail2todo') { o = own('days', today()); var mm = o && o.mails && o.mails[+t.dataset.i]; if (mm) { id = uid('t'); S.todos[id] = { id: id, title: 'Mail ' + (mm.who || '') + ': ' + (mm.act || mm.t || ''), date: today(), top: false, done: false, client: '', person: '', deal: '', area: '', order: Date.now() }; mm.done = true; persistNow('todos', id); persistNow('days', o.id); toast('To do aangemaakt'); render(); } }
     else if (a === 'lock') { try { localStorage.removeItem(KLS); } catch (er) {} location.reload(); }
