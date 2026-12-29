@@ -137,6 +137,7 @@
     document.getElementById('pagetitle').textContent = title;
     document.title = title === 'Cockpit' ? title : title + ' · Cockpit';
     document.body.classList.toggle('locked', locked);
+    document.body.classList.toggle('hoofd', !BACK[r.v] || locked);
     eyebrow();
     var bk = BACK[r.v], be = document.getElementById('terug'); be.hidden = !bk || locked; if (bk) { be.href = '#' + bk[0]; be.lastElementChild.textContent = bk[1]; }
     var nav = document.querySelector('.tabbar'), ti = TABS.indexOf(r.tab); nav.style.setProperty('--i', Math.max(ti, 0)); nav.classList.toggle('geen', ti < 0);
@@ -154,7 +155,7 @@
     render.last = now; render.fiche = !!r.id;
     if (focusAfter) { var e = main.querySelector(focusAfter); if (e) e.focus(); focusAfter = null; }
   }
-  function eyebrow() { document.getElementById('eyebrow').textContent = longDate(today()) + (mode === 'vault' && vstatus ? ' · ' + vstatus : ''); }
+  function eyebrow() { document.getElementById('eyebrow').innerHTML = '<b>' + esc(longDate(today()).replace(/ \d{4}$/, '')) + '</b>' + (mode === 'vault' && vstatus ? '<span>' + esc(vstatus) + '</span>' : ''); }
   function subtabs(r, locked) {
     var s = document.getElementById('sub'), L = locked ? null : SUBS[r.v]; s.hidden = !L; if (!L) { s.dataset.g = ''; return; }
     var same = s.dataset.g === r.base; s.dataset.g = r.base;
@@ -181,10 +182,15 @@
   function dateField(attr, val, label, cls) { return '<span class="dt ' + (cls || '') + (val ? '' : ' leeg') + '"><span>' + esc(dateText(val)) + '</span><input type="date" ' + attr + ' value="' + esc(val || '') + '" aria-label="' + esc(label) + '"></span>'; }
   function bindDate(col, id, path, val, label, cls) { return dateField('data-bind="' + esc(col + '|' + id + '|' + path) + '"', val, label, cls); }
   function openTodos(fn) { return list('todos').filter(function (t) { return !t.done && fn(t); }); }
+  // Laatst afgevinkt eerst.
+  function doneTodos(fn) { return list('todos').filter(function (t) { return t.done && fn(t); }).sort(function (a, b) { return (b.doneAt || '') < (a.doneAt || '') ? -1 : (b.doneAt || '') > (a.doneAt || '') ? 1 : sortTodos(b, a); }); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function cols(a, b) { return '<div class="cols"><div class="col">' + a + '</div><div class="col">' + b + '</div></div>'; }
   // Blok: titel boven een witte kaart. Rijen lopen tot aan de rand (flat).
   function block(title, sub, body, flat) { return '<section class="blk"><h2>' + title + (sub ? '<span>' + sub + '</span>' : '') + '</h2><div class="' + (flat ? 'group' : 'card') + '">' + body + '</div></section>'; }
+  // Afgevinkte zaken: ingeklapt achter een knop. Wat je openzet, blijft open zolang de pagina geladen is.
+  var uit = {};
+  function klaar(key, n, body, word) { return n ? '<details class="brd klr" data-uit="' + esc(key) + '"' + (uit[key] ? ' open' : '') + '><summary>' + n + ' ' + (word || 'afgevinkt') + '</summary>' + body + '</details>' : ''; }
   // Rij die ergens naartoe gaat: naam en tekst links, datum of status rechts.
   function lineLink(href, name, right, text) { return '<a class="ln" href="' + esc(href) + '"><span class="ln-t"><b>' + esc(name) + '</b>' + (text ? '<span>' + esc(text) + '</span>' : '') + '</span>' + right + '</a>'; }
   function when(date) { var td = today(); return '<span class="when' + (date < td ? ' late' : date === td ? ' nu' : '') + '">' + esc(date === td ? 'vandaag' : shortDate(date)) + '</span>'; }
@@ -217,7 +223,7 @@
       (extra ? '' : person ? '<input type="hidden" name="person" value="' + esc(person) + '">' : '<select class="kies" name="person" aria-label="Teamlid">' + opts('people', pre.person, 'Koppel aan teamlid') + '</select>') +
       (extra ? '<input type="hidden" name="' + extra[0] + '" value="' + esc(extra[1]) + '">' : '') + '</div></form>';
   }
-  function todoBlock(items, client, person, extra) { return block("Open to do's", items.length + ' open', (items.length ? todoRows(items.sort(sortTodos)) : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra), 1); }
+  function todoBlock(fn, client, person, extra) { var items = openTodos(fn), dn = doneTodos(fn); return block("Open to do's", items.length + ' open', (items.length ? todoRows(items.sort(sortTodos)) : '<p class="empty">Geen open to do\'s.</p>') + quickAdd(client, person, extra) + klaar('todo', dn.length, todoRows(dn)), 1); }
 
   /* ---- vandaag ---- */
   // "Klant: ..." wordt een vet begin, zodat je de lijst kan scannen.
@@ -240,7 +246,7 @@
     var due = open.filter(function (t) { return !t.date || t.date <= td; }), top = due.filter(function (t) { return t.top; });
     var done = all.filter(function (t) { return t.done && t.doneAt === td; });
     var day = S.days[td] || {}, mails = day.mails || [], mo = mails.filter(function (m) { return !m.done; }).length;
-    if (sub === 'taken') return vTaken(open, due, done);
+    if (sub === 'taken') return vTaken(open, due);
     if (sub === 'mails') return vMails(day, mails, mo);
 
     var late = due.filter(function (t) { return t.date && t.date < td; }).length;
@@ -276,16 +282,16 @@
   // Filter op klant en teamlid. Een to do van een salestraject telt mee bij de klant van dat traject.
   var tf = { client: '', person: '' };
   function tfMatch(t) { var d = S.deals[t.deal]; return (!tf.client || t.client === tf.client || !!d && d.client === tf.client) && (!tf.person || t.person === tf.person); }
-  function vTaken(open, due, done) {
+  function vTaken(open, due) {
     if (!S.clients[tf.client]) tf.client = ''; if (!S.people[tf.person]) tf.person = '';
     var on = tf.client || tf.person;
-    open = open.filter(tfMatch); due = due.filter(tfMatch); done = done.filter(tfMatch);
+    open = open.filter(tfMatch); due = due.filter(tfMatch); var done = doneTodos(tfMatch);
     var bar = '<div class="tfil"><select class="kies' + (tf.client ? ' aan' : '') + '" data-tf="client" aria-label="Filter op klant">' + opts('clients', tf.client, 'Alle klanten') + '</select><select class="kies' + (tf.person ? ' aan' : '') + '" data-tf="person" aria-label="Filter op teamlid">' + opts('people', tf.person, 'Alle teamleden') + '</select>' +
       (on ? '<span class="small">' + open.length + ' open</span><button class="lnk" data-act="tfwis">Filter wissen</button>' : '') + '</div>';
     var td = today(), late = due.filter(function (t) { return t.date && t.date < td; }), now = due.filter(function (t) { return !t.date || t.date >= td; }), later = open.filter(function (t) { return t.date && t.date > td; });
     var a = '<section class="blk"><div class="group">' + quickAdd('', '', null, tf) + '</div></section>' + block('Vandaag', now.length + ' open', now.length ? todoRows(now) : '<p class="empty">Niets voor vandaag.</p>', 1);
     if (late.length) a += block('Over tijd', late.length + ' open', todoRows(late), 1);
-    if (done.length) a += block('Klaar vandaag', String(done.length), todoRows(done), 1);
+    if (done.length) a += '<section class="blk los"><div class="group">' + klaar('todo', done.length, todoRows(done)) + '</div></section>';
     var b = '', cur = '', buf = [];
     var flush = function () { if (buf.length) b += block(esc(longDate(cur).replace(/ \d{4}$/, '')), String(buf.length), todoRows(buf), 1); buf = []; };
     later.forEach(function (t) { if (t.date !== cur) { flush(); cur = t.date; } buf.push(t); }); flush();
@@ -300,7 +306,7 @@
     var o = mails.filter(function (m) { return !m.done; }), d = mails.filter(function (m) { return m.done; }), half = Math.ceil(o.length / 2);
     var h = '<h2>' + plural(mo, 'mail', 'mails') + ' te behandelen<span>' + (day.mailAt ? 'stand ' + esc(day.mailAt) : '') + '</span></h2>';
     h += o.length ? '<div class="cols dicht"><div class="col"><div class="group">' + o.slice(0, half).map(row).join('') + '</div></div>' + (o.length > half ? '<div class="col"><div class="group">' + o.slice(half).map(row).join('') + '</div></div>' : '') + '</div>' : '<div class="card"><p class="empty">Alles behandeld.</p></div>';
-    if (d.length) h += block('Behandeld', String(d.length), d.map(row).join(''), 1);
+    if (d.length) h += '<section class="blk los"><div class="group">' + klaar('mails', d.length, d.map(row).join(''), 'behandeld') + '</div></section>';
     return h + (day.mailScope ? '<p class="small">' + esc(day.mailScope) + '</p>' : '');
   }
   function matchPerson(p, title) {
@@ -338,18 +344,20 @@
   function rows(col, id, key, items, cfg) {
     items = items || [];
     var ok = col + '|' + id + '|' + key, n = cfg.max && !opened[ok] ? cfg.max : items.length;
-    var h = items.slice(0, n).map(function (it, i) {
+    var dn = '', nd = 0, h = '';
+    items.slice(0, n).forEach(function (it, i) {
       var b = key + '.' + i + '.';
-      return '<div class="row' + (cfg.log ? ' log' : '') + (cfg.check ? ' haschk' : '') + (cfg.check && it.done ? ' isdone' : '') + '">' +
+      var x = '<div class="row' + (cfg.log ? ' log' : '') + (cfg.check ? ' haschk' : '') + (cfg.check && it.done ? ' isdone' : '') + '">' +
         (cfg.check ? '<input type="checkbox" class="ck" data-check="' + esc(col + '|' + id + '|' + b + 'done') + '"' + (it.done ? ' checked' : '') + ' aria-label="Klaar">' : '') +
         '<div class="c-main">' +
         (cfg.pre ? '<div class="c-pre">' + (cfg.pre.date ? bindDate(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph, key === 'deadlines' && !it.done && it.date && it.date < today() ? 'late' : '') : field(col, id, b + cfg.pre.k, it[cfg.pre.k], cfg.pre.ph)) + '</div>' : '') +
         field(col, id, b + 't', it.t, cfg.ph) +
         (cfg.extra ? '<div class="c-extra' + (it[cfg.extra.k] ? '' : ' leeg') + '">' + field(col, id, b + cfg.extra.k, it[cfg.extra.k], cfg.extra.ph) + '</div>' : '') + '</div>' +
         '<button class="ib del" data-act="delrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>';
-    }).join('');
+      if (cfg.check && it.done) { dn += x; nd++; } else h += x;
+    });
     return h + '<div class="acts"><button class="lnk" data-act="addrow" data-col="' + col + '" data-id="' + esc(id) + '" data-key="' + key + '">' + esc(cfg.add || 'Toevoegen') + ' toevoegen</button>' +
-      (items.length > n ? '<button class="lnk" data-act="more" data-k="' + esc(ok) + '">Alle ' + items.length + ' tonen</button>' : '') + '</div>';
+      (items.length > n ? '<button class="lnk" data-act="more" data-k="' + esc(ok) + '">Alle ' + items.length + ' tonen</button>' : '') + '</div>' + klaar(key, nd, dn);
   }
   function rowBlock(title, sub, col, id, key, o, cfg) { return block(title, sub, rows(col, id, key, o[key], cfg), 1); }
   // Wat er recent gebeurde (meetings, mails, Slack, Trello), dagelijks aangevuld door Claude. Nieuwste bovenaan.
@@ -371,17 +379,19 @@
   function wervenSub(c) { var n = wervenCount(c), p = []; if (n.blocker) p.push(plural(n.blocker, 'blocker', 'blockers')); if (n.versneller) p.push(plural(n.versneller, 'versneller', 'versnellers')); if (n.werf) p.push(n.werf + ' lopend'); return p.join(', '); }
   function wervenBlock(id, c) {
     var ws = c.werven || [];
-    var h = ws.map(function (w, i) {
+    var dn = '', nd = 0, h = '';
+    ws.forEach(function (w, i) {
       var b = 'werven.' + i + '.', k = kindOf(w);
-      return '<div class="card werf k-' + k + (w.done ? ' isdone' : '') + '"><div class="werf-head">' +
+      var x = '<div class="card werf k-' + k + (w.done ? ' isdone' : '') + '"><div class="werf-head">' +
         '<input type="checkbox" class="ck" data-check="' + esc('clients|' + id + '|' + b + 'done') + '"' + (w.done ? ' checked' : '') + ' aria-label="Afgerond">' +
         field('clients', id, b + 't', w.t, 'Werf, in een paar woorden', 'werf-t') +
         '<button class="ib del" data-act="delrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven" data-i="' + i + '" aria-label="Verwijderen" title="Verwijderen">×</button></div>' +
         field('clients', id, b + 'n', w.n, 'Deelpunten, één per lijn', 'multi') +
         '<div class="werf-foot"><select class="st ' + KINDS[k].c + '" aria-label="Soort" data-bind="' + esc('clients|' + id + '|' + b + 'kind') + '">' + Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + KINDS[x].w + '</option>'; }).join('') + '</select>' +
         field('clients', id, b + 'owner', w.owner, 'Wie trekt dit') + '</div></div>';
-    }).join('');
-    return '<section class="blk"><h2>Grote werven<span>' + (wervenSub(c) || 'versnellers en blockers') + '</span></h2>' + (h || '<div class="card"><p class="empty">Nog geen werven. Zet hier de drie tot zes grote thema\'s die het tempo bepalen.</p></div>') + '<button class="lnk los" data-act="addrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven">Werf toevoegen</button></section>';
+      if (w.done) { dn += x; nd++; } else h += x;
+    });
+    return '<section class="blk"><h2>Grote werven<span>' + (wervenSub(c) || 'versnellers en blockers') + '</span></h2>' + (h || '<div class="card"><p class="empty">' + (nd ? 'Alle werven zijn afgerond.' : 'Nog geen werven. Zet hier de drie tot zes grote thema\'s die het tempo bepalen.') + '</p></div>') + '<button class="lnk los" data-act="addrow" data-col="clients" data-id="' + esc(id) + '" data-key="werven">Werf toevoegen</button>' + (nd ? '<div class="group">' + klaar('werven', nd, dn, 'afgerond') + '</div>' : '') + '</section>';
   }
   function wervenList(c, max) {
     var ws = (c.werven || []).filter(function (w) { return w.t && !w.done; });
@@ -399,7 +409,7 @@
     var c = S.clients[id];
     if (!c) return '<div class="card"><p class="empty">Deze klant bestaat niet (meer).</p></div>';
     if (sub === 'recent') return '<div class="smal">' + recentBlock('clients', id, c) + '</div>';
-    if (sub === 'taken') return '<div class="smal">' + todoBlock(openTodos(function (t) { return t.client === id; }), id, null) + '</div>';
+    if (sub === 'taken') return '<div class="smal">' + todoBlock(function (t) { return t.client === id; }, id, null) + '</div>';
     if (sub === 'plan') return cols(
       rowBlock('Roadmap', 'wat komt wanneer', 'clients', id, 'roadmap', c, { check: 1, pre: { k: 'when', ph: 'Wanneer' }, ph: 'Mijlpaal', add: 'Mijlpaal' }),
       rowBlock('Doelstellingen', 'waar sturen we op', 'clients', id, 'goals', c, { ph: 'Doel of target', extra: { k: 'n', ph: 'Stand of bron' }, add: 'Doel' }) +
@@ -454,7 +464,7 @@
       '<div class="card stand"><span class="lbl">Nu belangrijk</span>' + field('people', id, 'note', p.note, 'Afwezigheid, context, wat speelt er', 'groot') +
       '<div class="kvs">' + kv('Rol', field('people', id, 'role', p.role, 'Functie')) + kv('Ritme', field('people', id, 'rhythm', p.rhythm, 'Weekly, quarterly one-on-one')) + kv('Herken in agenda', field('people', id, 'match', p.match, 'Extra trefwoorden, met komma')) + '</div></div>' +
       rowBlock('Agenda volgende gesprek', (p.agenda || []).filter(function (a) { return !a.done && a.t; }).length + ' open', 'people', id, 'agenda', p, { check: 1, ph: 'Agendapunt', add: 'Agendapunt' }),
-      recentBlock('people', id, p, 5) + todoBlock(openTodos(function (t) { return t.person === id; }), null, id) + notesBlock('people', id, p) + delButton('people', id, 'Teamlid verwijderen'));
+      recentBlock('people', id, p, 5) + todoBlock(function (t) { return t.person === id; }, null, id) + notesBlock('people', id, p) + delButton('people', id, 'Teamlid verwijderen'));
   }
 
   /* ---- sales ---- */
@@ -498,7 +508,7 @@
       rowBlock('Open vragen en bezwaren', 'wat staat een ja in de weg', 'deals', id, 'open', d, { check: 1, ph: 'Vraag of bezwaar', extra: { k: 'owner', ph: 'Wie pakt het op' }, add: 'Punt' }) +
       rowBlock('Vraag en voorstel', 'wat zoeken ze, wat bieden wij', 'deals', id, 'pitch', d, { ph: 'Kern van de vraag of het voorstel', add: 'Punt' }) +
       rowBlock('Prijs en scope', 'wat ligt op tafel', 'deals', id, 'commercial', d, { ph: 'Afspraak of voorstel', add: 'Regel' }),
-      todoBlock(openTodos(function (t) { return t.deal === id; }), null, null, ['deal', id]) +
+      todoBlock(function (t) { return t.deal === id; }, null, null, ['deal', id]) +
       rowBlock('Stakeholders', 'wie beslist, wie beïnvloedt', 'deals', id, 'stakeholders', d, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Contact of houding' }, add: 'Stakeholder' }) +
       rowBlock('Tijdlijn', 'wat is er al gebeurd', 'deals', id, 'timeline', d, { log: 1, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Gebeurtenis', add: 'Moment' }) +
       linksBlock('deals', id, d) + notesBlock('deals', id, d, 'Notities en learnings', 'Waarom gewonnen of verloren, wat neem je mee') + delButton('deals', id, 'Traject verwijderen'));
@@ -527,7 +537,7 @@
       rowBlock('Deadlines', 'met datum', 'areas', id, 'deadlines', a, { check: 1, pre: { k: 'date', ph: 'Datum', date: 1 }, ph: 'Wat moet af', add: 'Deadline' }) +
       rowBlock('Open punten', 'wat loopt er', 'areas', id, 'points', a, { check: 1, ph: 'Open punt', extra: { k: 'owner', ph: 'Wie' }, add: 'Punt' }) +
       rowBlock('Kerncijfers', 'om te onthouden', 'areas', id, 'figures', a, { ph: 'Cijfer of feit', extra: { k: 'n', ph: 'Bron of datum' }, add: 'Cijfer' }),
-      todoBlock(openTodos(function (t) { return t.area === id; }), null, null, ['area', id]) +
+      todoBlock(function (t) { return t.area === id; }, null, null, ['area', id]) +
       rowBlock('Vaste routines', 'wat komt altijd terug', 'areas', id, 'routines', a, { pre: { k: 'when', ph: 'Wanneer' }, ph: 'Wat', add: 'Routine' }) +
       rowBlock('Beslissingen en afspraken', '', 'areas', id, 'decisions', a, { ph: 'Afspraak', extra: { k: 'n', ph: 'Wanneer, met wie' }, add: 'Afspraak' }) +
       rowBlock('Contacten', 'wie voor wat', 'areas', id, 'stakeholders', a, { pre: { k: 'name', ph: 'Naam' }, ph: 'Rol', extra: { k: 'n', ph: 'Waarvoor' }, add: 'Contact' }) +
@@ -554,6 +564,8 @@
     var b = t.dataset.bind.split('|'), o = own(b[0], b[1]); if (!o) return;
     setPath(o, b[2], t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value); touch(b[0], o); persistSoon(b[0], b[1]);
   });
+  // Tekstvelden in een ingeklapt stuk hebben nog geen hoogte: meet ze bij het openen.
+  main.addEventListener('toggle', function (e) { var d = e.target; if (d.dataset.uit) uit[d.dataset.uit] = d.open; if (d.open) Array.prototype.forEach.call(d.querySelectorAll('textarea.f'), grow); }, true);
   // Een leeg tweede veld van een rij verschijnt pas als je in de rij staat; meet het dan opnieuw op.
   main.addEventListener('focusin', function (e) { var w = e.target.closest('.row'); if (w) Array.prototype.forEach.call(w.querySelectorAll('textarea.f'), grow); });
   main.addEventListener('click', function (e) { if (e.target.type === 'date' && e.target.showPicker) try { e.target.showPicker(); } catch (er) {} });
