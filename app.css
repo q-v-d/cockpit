@@ -158,6 +158,11 @@ body.laden .wrap{min-height:100vh;min-height:100dvh;max-width:none;display:grid;
 .l-baan{stroke:var(--track)}.l-boog{stroke:var(--c1);stroke-dasharray:100 200;stroke-dashoffset:50;animation:laad-boog 1.3s cubic-bezier(.65,0,.35,1) infinite alternate}
 .l-naald{stroke:var(--ink);stroke-width:3.4;transform-box:view-box;transform-origin:32px 42px;transform:rotate(90deg);animation:laad-naald 1.3s cubic-bezier(.65,0,.35,1) infinite alternate}.laad circle{fill:var(--ink)}
 .binnen :is(#main,.hd,.sub){animation:laad-binnen .45s cubic-bezier(.2,.7,.3,1)}.binnen .tabbar{animation:laad-in .45s ease-out}
+/* hetzelfde metertje in het klein: in een knop en naast de datum */
+.meter{display:inline-grid;place-items:center;vertical-align:middle}.meter svg{height:20px;width:auto;fill:none;stroke-width:6;stroke-linecap:round;overflow:visible}.meter>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.meter .l-naald{stroke-width:4.5}.meter circle{fill:var(--ink)}#eyebrow .meter{height:1.35em;justify-items:start}#eyebrow .meter svg{height:15px}
+.btn:not(.secondary) .meter .l-baan{stroke:rgba(255,255,255,.35)}.btn:not(.secondary) .meter :is(.l-boog,.l-naald){stroke:#fff}.btn:not(.secondary) .meter circle{fill:#fff}.btn:has(.meter):disabled{opacity:1}
+@media (prefers-reduced-motion:reduce){.meter svg{display:none}.meter>span{position:static;width:auto;height:auto;clip-path:none}}
 @keyframes laad-in{from{opacity:0}}
 @keyframes laad-binnen{from{opacity:0;translate:0 10px}}
 @keyframes laad-boog{from{stroke-dashoffset:92}to{stroke-dashoffset:8}}

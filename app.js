@@ -121,6 +121,9 @@
   }
   var BACK = { klant: ['klanten', 'Klanten'], persoon: ['circle', 'Circle'], deal: ['sales', 'Sales'], domein: ['beheer', 'Beheer'], data: ['vandaag', 'Vandaag'] };
   var POS = {}, LAAD = main.innerHTML; // het laadscherm staat in index.html
+  // Hetzelfde metertje in het klein, voor in een knop of naast de datum.
+  var METER = '<span class="meter" title="Bezig">' + main.querySelector('.laad svg').outerHTML + '<span>';
+  function meter(tekst) { return METER.replace('Bezig', tekst) + tekst + '</span></span>'; }
   function render() {
     var laadt = false, r = route(), y = window.scrollY, html, title, locked = mode === 'lock' || mode === 'setup';
     if (r.v === 'vandaag') { title = 'Vandaag'; html = vVandaag(r.s); }
@@ -159,7 +162,7 @@
     render.last = now; render.fiche = !!r.id;
     if (focusAfter) { var e = main.querySelector(focusAfter); if (e) e.focus(); focusAfter = null; }
   }
-  function eyebrow() { document.getElementById('eyebrow').innerHTML = '<b>' + esc(longDate(today()).replace(/ \d{4}$/, '')) + '</b>' + (mode === 'vault' && vstatus ? '<span>' + esc(vstatus) + '</span>' : ''); }
+  function eyebrow() { document.getElementById('eyebrow').innerHTML = '<b>' + esc(longDate(today()).replace(/ \d{4}$/, '')) + '</b>' + (mode === 'vault' && vstatus ? (vstatus === 'bewaren' ? meter('Bewaren') : '<span>' + esc(vstatus) + '</span>') : ''); }
   function subtabs(r, locked) {
     var s = document.getElementById('sub'), L = locked ? null : SUBS[r.v]; s.hidden = !L; if (!L) { s.dataset.g = ''; return; }
     var same = s.dataset.g === r.base; s.dataset.g = r.base;
@@ -729,8 +732,8 @@
   }
   function allKeys(data) { var ks = []; COLS.forEach(function (col) { Object.keys(data[col] || {}).forEach(function (id) { ks.push(col + '/' + id); }); }); return ks; }
   function plain() { var o = {}; COLS.forEach(function (c) { o[c] = S[c]; }); return o; }
-  function setStatus(s) { vstatus = s; eyebrow(); }
-  function vaultSoon() { setStatus('bewaren…'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
+  function setStatus(s) { if (s === vstatus) return; vstatus = s; eyebrow(); }
+  function vaultSoon() { setStatus('bewaren'); clearTimeout(vtimer); vtimer = setTimeout(vaultSave, 4000); }
   function vaultSave() {
     if (!V) return; if (vsaving) { vagain = true; return; }
     clearTimeout(vtimer); vsaving = true; var sent = vdirty; vdirty = {}; var c = dcfg(V.cfg);
@@ -852,7 +855,7 @@
     });
   }
   function ghErr(e) { if (e && e.dataRepo) return 'Repo ' + e.dataRepo + ' niet gevonden, of het token mag er niet aan.'; return e && e.status === 401 ? 'GitHub weigert het token.' : e && e.status === 404 ? 'Repo niet gevonden, of het token mag er niet aan.' : e && e.status === 403 ? 'Het token heeft geen schrijfrechten op Contents.' : e && e.status ? 'GitHub gaf fout ' + e.status + '.' : 'Dat lukte niet. Controleer je verbinding.'; }
-  function lockUI(f, busy, msg) { var m = f.querySelector('.lockmsg'), bt = f.querySelector('button[type=submit]'); if (m) { m.textContent = msg || ''; m.hidden = !msg; } if (bt) { bt.disabled = !!busy; bt.textContent = busy ? 'Bezig…' : bt.dataset.label; } lockMsg = ''; }
+  function lockUI(f, busy, msg) { var m = f.querySelector('.lockmsg'), bt = f.querySelector('button[type=submit]'); if (m) { m.textContent = msg || ''; m.hidden = !msg; } if (bt) { bt.disabled = !!busy; if (busy) bt.innerHTML = meter('Bezig'); else bt.textContent = bt.dataset.label; } lockMsg = ''; }
   function onLockSubmit(f) {
     var el = f.elements;
     if (f.dataset.form === 'unlock') {
@@ -874,8 +877,9 @@
       if (npw && npw.length < 14) { toast('Kies een wachtwoord van minstens 14 tekens'); return; }
       if (npw && npw !== el.pw2.value) { toast('De twee wachtwoorden zijn niet gelijk'); return; }
       var c2 = clone(V.cfg); if (ntok) c2.token = ntok;
-      if (npw) { toast('Bezig…'); buildVault(npw, c2, null).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, function (e) { toast(ghErr(e)); }); }
-      else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; toast('Token vervangen'); render(); }, function (e) { toast(ghErr(e)); }); }
+      lockUI(f, true); var mis = function (e) { lockUI(f, false); toast(ghErr(e)); };
+      if (npw) { buildVault(npw, c2, null).then(function () { toast('Kluis opnieuw op slot gezet'); render(); }, mis); }
+      else { gh(c2, '').then(function (repo) { return writeHeader(c2, V.key, unb64(V.hdr.salt), repo.default_branch); }).then(function (hdr) { V.cfg = c2; V.hdr = hdr; toast('Token vervangen'); render(); }, mis); }
     }
   }
   function vaultPanel() {
@@ -884,7 +888,7 @@
       '<form class="lock" data-form="rekey" style="margin:8px 0 0"><h3>Wachtwoord of token vervangen</h3>' +
       inp('pw', 'Nieuw wachtwoord', 'password', '', 'Leeg laten om te behouden', 'autocomplete="new-password"') + inp('pw2', 'Herhaal', 'password', '', '', 'autocomplete="new-password"') +
       inp('token', 'Nieuw GitHub-token', 'text', '', 'Leeg laten om te behouden', TOKX) + pasteBtn +
-      '<div><button class="btn secondary" type="submit">Vervangen</button></div></form></section>';
+      '<div><button class="btn secondary" type="submit" data-label="Vervangen">Vervangen</button></div></form></section>';
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') vaultCheck(); else if (V && Object.keys(vdirty).length) vaultSave(); });
   setInterval(vaultCheck, 90000);
