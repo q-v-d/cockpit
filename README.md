@@ -51,6 +51,8 @@ Zelfde stijl als het persoonlijke financiële dashboard: lettertype Schibsted Gr
 
 - Kleuren staan bovenaan `app.css`, telkens drie keer: licht, donker via het toestel en donker via de knop.
 - De knop rechtsboven opent thema, kleurcombinatie en de gegevenspagina. Je keuze wordt per toestel onthouden.
+- Hoofdpagina's tonen geen titel, want het menu zegt al waar je bent. Alleen fiches tonen hun naam.
+- Afgevinkte zaken zitten overal ingeklapt achter een knop (`klaar()` in `app.js`).
 - Subtabs staan in `SUBS` in `app.js`; hun adres is `#pagina/subtab`, bijvoorbeeld `#vandaag/mails`.
 - Pas je `app.css` of `app.js` aan, verhoog dan `?v=` in `index.html`, zodat browsers de nieuwe versie laden.
 
